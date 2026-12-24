@@ -1,0 +1,3 @@
+# 複製成 .dev.vars 供 `wrangler dev` 使用（.dev.vars 已被 .gitignore 排除）
+# 單人模式 fallback key，可用 `npm run key:new` 產生後貼上
+API_KEY=replace-with-your-local-dev-key
