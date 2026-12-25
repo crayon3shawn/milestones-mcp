@@ -222,6 +222,89 @@ describe("MCP 工具與 UI 資源", () => {
     assert.equal((await call("list_milestones", { include_archived: true })).structuredContent.count, 1);
   });
 
+  test("list_milestones 的 description 與 schema 說明 pinned_only", async () => {
+    const body = (await (await rpc("tools/list", {})).json()) as any;
+    const list = body.result.tools.find((x: any) => x.name === "list_milestones");
+    assert.match(list.description, /pinned_only: true/);
+    assert.match(list.description, /主倒數／精簡畫面/);
+    assert.equal(list.inputSchema.properties.pinned_only.type, "boolean");
+    assert.ok(!(list.inputSchema.required ?? []).includes("pinned_only"));
+  });
+
+  test("pinned_only: true（有釘選）只回傳釘選項目", async () => {
+    await call("create_milestone", { title: "來澳洲", target_date: "2025-06-22", mode: "countup", category: "生活" });
+    const pinned = await call("create_milestone", { title: "HR 駕照直考", target_date: "2099-08-08", category: "證照", pinned: true });
+    const pinnedId = pinned.structuredContent.milestone.id;
+    await call("add_milestone_step", { milestone_id: pinnedId, title: "預約考試", done: true });
+    await call("add_milestone_step", { milestone_id: pinnedId, title: "體檢" });
+    await call("create_milestone", { title: "其他", target_date: "2099-01-01" });
+
+    const r = await call("list_milestones", { pinned_only: true });
+    assert.equal(r.isError, undefined);
+    const sc = r.structuredContent;
+    assert.equal(sc.pinned_only, true);
+    assert.equal(sc.count, 1);
+    assert.equal(sc.total_count, 3);
+    assert.equal(sc.pinned_id, pinnedId);
+    assert.deepEqual(sc.milestones.map((x: any) => x.id), [pinnedId]);
+    assert.deepEqual(sc.milestones[0].progress, { done: 1, total: 2, text: "1/2 完成" });
+    assert.match(r.content[0]!.text, /目前釘選的主項目/);
+    assert.match(r.content[0]!.text, /HR 駕照直考/);
+    assert.doesNotMatch(r.content[0]!.text, /來澳洲|其他/);
+
+    // pinned_only 忽略 category 篩選
+    const other = await call("list_milestones", { pinned_only: true, category: "生活" });
+    assert.deepEqual(other.structuredContent.milestones.map((x: any) => x.id), [pinnedId]);
+
+    // 預設（pinned_only: false）仍回傳完整清單，且不帶 pinned_only
+    for (const args of [{}, { pinned_only: false }]) {
+      const full = await call("list_milestones", args);
+      assert.equal(full.structuredContent.count, 3);
+      assert.equal(full.structuredContent.pinned_only, undefined);
+    }
+  });
+
+  test("pinned_only: true（無釘選）回傳友善提示，不列出清單", async () => {
+    const empty = await call("list_milestones", { pinned_only: true });
+    assert.equal(empty.isError, undefined);
+    assert.equal(empty.structuredContent.pinned_only, true);
+    assert.deepEqual(empty.structuredContent.milestones, []);
+    assert.match(empty.content[0]!.text, /尚未釘選任何項目/);
+
+    await call("create_milestone", { title: "甲", target_date: "2099-01-01" });
+    const p = await call("create_milestone", { title: "乙", target_date: "2099-02-01", pinned: true });
+    await call("update_milestone", { id: p.structuredContent.milestone.id, pinned: false });
+
+    const r = await call("list_milestones", { pinned_only: true });
+    const sc = r.structuredContent;
+    assert.equal(sc.pinned_only, true);
+    assert.equal(sc.count, 0);
+    assert.equal(sc.total_count, 2);
+    assert.equal(sc.pinned_id, null);
+    assert.deepEqual(sc.milestones, []);
+    assert.match(r.content[0]!.text, /尚未釘選任何項目（共有 2 個項目）/);
+    assert.doesNotMatch(r.content[0]!.text, /甲|乙/);
+
+    // 其他使用者的釘選不會出現
+    await call("create_milestone", { title: "bob 的", target_date: "2099-01-01", pinned: true }, BOB_KEY);
+    assert.deepEqual((await call("list_milestones", { pinned_only: true })).structuredContent.milestones, []);
+  });
+
+  test("pinned_only 型別錯誤回 isError", async () => {
+    const r = await call("list_milestones", { pinned_only: "yes" });
+    assert.equal(r.isError, true);
+    assert.match(r.content[0]!.text, /pinned_only 需為 true 或 false/);
+  });
+
+  test("UI 支援 pinned_only 精簡模式", async () => {
+    const res = await rpc("resources/read", { uri: UI_URI });
+    const html = ((await res.json()) as any).result.contents[0].text as string;
+    assert.match(html, /pinned_only/);
+    assert.match(html, /展開全部/);
+    assert.match(html, /查看全部/);
+    assert.match(html, /尚未釘選任何項目/);
+  });
+
   test("其他使用者的項目回 isError（找不到）", async () => {
     const created = await call("create_milestone", { title: "alice 的", target_date: "2099-01-01" });
     const id = created.structuredContent.milestone.id;

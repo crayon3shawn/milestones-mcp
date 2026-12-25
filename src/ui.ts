@@ -55,6 +55,19 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
   .hero-date { color: var(--muted); margin-top: 10px; }
   .hero-note { color: var(--muted); margin-top: 2px; white-space: pre-wrap; word-break: break-word; }
   .hero-progress { margin: 12px auto 0; max-width: 280px; }
+  /* 精簡模式（pinned_only） */
+  #app.compact { padding: 12px 12px 14px; }
+  .compact .hero { padding: 4px 4px 10px; }
+  .compact .hero-title { font-size: 18px; }
+  .compact .hero-days .big { font-size: 60px; }
+  .compact .hero-days .unit { font-size: 18px; }
+  .compact .hero-sub { font-size: 16px; }
+  .compact .hero-date { margin-top: 6px; font-size: 13px; }
+  .compact-actions { display: flex; justify-content: center; gap: 8px; margin-top: 4px; }
+  .compact-empty { text-align: center; color: var(--muted); padding: 16px 8px; border: 1px dashed var(--line); border-radius: 14px; }
+  .compact-empty .compact-actions { margin-top: 10px; }
+  .link-btn { background: none; border: 0; color: var(--muted); font-size: 12px; padding: 2px 6px; text-decoration: underline; }
+  .link-btn:hover { color: var(--text); }
   .hero-empty { text-align: center; color: var(--muted); padding: 28px 8px; border: 1px dashed var(--line); border-radius: 16px; margin-bottom: 20px; }
 
   /* 標題列 */
@@ -154,6 +167,7 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
   var state = {
     data: null,
     includeArchived: false,
+    pinnedOnly: false,    // 精簡模式：只顯示釘選卡片（structuredContent.pinned_only）
     cat: null,
     editing: null,        // null | "new" | 項目 id
     confirmDelete: null,  // 待確認刪除的項目 id
@@ -216,8 +230,11 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
     var sc = result.structuredContent;
     if (sc && Array.isArray(sc.milestones)) {
       state.data = sc;
-      state.includeArchived = !!sc.include_archived;
-      if (sc.category) state.cat = sc.category;
+      state.pinnedOnly = sc.pinned_only === true;
+      if (!state.pinnedOnly) {
+        state.includeArchived = !!sc.include_archived;
+        if (sc.category) state.cat = sc.category;
+      }
       render();
     } else if (result.isError) {
       showError(resultText(result) || "發生錯誤");
@@ -234,9 +251,11 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
   }
 
   function refresh() {
-    return callTool("list_milestones", { include_archived: state.includeArchived }).then(function (res) {
+    var args = state.pinnedOnly ? { pinned_only: true } : { include_archived: state.includeArchived };
+    return callTool("list_milestones", args).then(function (res) {
       if (res && res.structuredContent && Array.isArray(res.structuredContent.milestones)) {
         state.data = res.structuredContent;
+        state.pinnedOnly = res.structuredContent.pinned_only === true;
         render();
       }
     });
@@ -356,6 +375,7 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
     var focused = document.activeElement && document.activeElement.id ? document.activeElement.id : null;
     var formSnapshot = snapshotForm();
     app.textContent = "";
+    app.className = state.data && state.pinnedOnly ? "compact" : "";
 
     if (state.error) {
       app.appendChild(h("div", { class: "toast", role: "alert" },
@@ -373,7 +393,18 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
     var pinned = null;
     for (var i = 0; i < items.length; i++) if (items[i].pinned && !items[i].archived) { pinned = items[i]; break; }
 
-    app.appendChild(pinned ? renderHero(pinned) : h("div", { class: "hero-empty" },
+    if (state.pinnedOnly) {
+      app.appendChild(renderCompact(pinned));
+      tick();
+      reportSize();
+      return;
+    }
+
+    if (pinned) {
+      app.appendChild(renderHero(pinned));
+      app.appendChild(h("div", { class: "compact-actions" },
+        h("button", { class: "link-btn", disabled: state.busy, onclick: function () { setPinnedOnly(true); } }, "只看主倒數")));
+    } else app.appendChild(h("div", { class: "hero-empty" },
       h("div", { text: "尚未釘選主項目" }),
       h("div", { class: "hint", text: "在下方項目按「📌 釘選」即可顯示在小工具最上方" })));
 
@@ -397,6 +428,31 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
     if (focused) { var f = document.getElementById(focused); if (f) f.focus(); }
     tick();
     reportSize();
+  }
+
+  // 切換精簡／完整模式，並向伺服器重新載入對應資料
+  function setPinnedOnly(on) {
+    state.pinnedOnly = !!on;
+    state.editing = null;
+    state.confirmDelete = null;
+    act(function () {});
+  }
+
+  // 精簡模式：只有釘選大倒數（含里程碑進度條）與「展開全部」；未釘選時顯示精簡提示
+  function renderCompact(pinned) {
+    if (!pinned) {
+      var total = state.data.total_count || 0;
+      return h("div", { class: "compact-empty" },
+        h("div", { text: "尚未釘選任何項目" }),
+        h("div", { class: "hint", text: total ? "共有 " + total + " 個項目，到完整列表按「📌 釘選」即可顯示在這裡" : "還沒有任何項目，先到完整列表新增一個吧" }),
+        h("div", { class: "compact-actions" },
+          h("button", { class: "btn", disabled: state.busy, onclick: function () { setPinnedOnly(false); } }, "查看全部")));
+    }
+    var wrap = h("div", { class: "compact-card" }, renderHero(pinned));
+    var more = state.data.total_count > 1 ? "展開全部（" + state.data.total_count + "）" : "展開全部";
+    wrap.appendChild(h("div", { class: "compact-actions" },
+      h("button", { class: "btn", disabled: state.busy, onclick: function () { setPinnedOnly(false); } }, more)));
+    return wrap;
   }
 
   function renderHero(it) {

@@ -173,6 +173,40 @@ function blankToNull(v: string | null | undefined): string | null | undefined {
   return t === "" ? null : t;
 }
 
+export interface ListData {
+  now_ms: number;
+  default_timezone: string;
+  include_archived: boolean;
+  category: string | null;
+  categories: string[];
+  pinned_id: number | null;
+  count: number;
+  milestones: MilestoneView[];
+}
+
+export type PinnedOnlyData = ListData & { pinned_only: true; total_count: number };
+
+/** 精簡模式：只保留目前釘選（且未封存）的那一筆；沒有釘選時 milestones 為空陣列。 */
+export function toPinnedOnly(data: ListData): PinnedOnlyData {
+  const pinned = data.milestones.find((m) => m.pinned && !m.archived) ?? null;
+  return {
+    ...data,
+    pinned_only: true,
+    pinned_id: pinned ? pinned.id : null,
+    total_count: data.count,
+    count: pinned ? 1 : 0,
+    milestones: pinned ? [pinned] : [],
+  };
+}
+
+export function pinnedOnlyText(data: PinnedOnlyData): string {
+  const pinned = data.milestones[0];
+  if (pinned) return `目前釘選的主項目：\n${describe(pinned)}`;
+  return data.total_count
+    ? `尚未釘選任何項目（共有 ${data.total_count} 個項目）。可用 update_milestone 設定 pinned: true，或改用完整清單查看全部。`
+    : "尚未釘選任何項目，目前也還沒有任何項目。";
+}
+
 export function createServer(opts: ServerOptions): McpServer {
   const { db, userId } = opts;
   const now = opts.now ?? (() => Date.now());
@@ -195,7 +229,7 @@ export function createServer(opts: ServerOptions): McpServer {
     }),
   );
 
-  const buildList = async (includeArchived: boolean, category?: string) => {
+  const buildList = async (includeArchived: boolean, category?: string): Promise<ListData> => {
     const nowMs = now();
     const rows = await listMilestones(db, userId, { includeArchived, category: category || null });
     const items = rows.map((r) => toMilestoneView(r, nowMs));
@@ -218,20 +252,29 @@ export function createServer(opts: ServerOptions): McpServer {
     {
       title: "列出倒數與里程碑",
       description:
-        "列出使用者的倒數／正數累計項目，回傳互動卡片與計算好的剩餘或已過時間、里程碑步驟與進度。預設不含已封存項目。",
+        "列出使用者的倒數／正數累計項目，回傳互動卡片與計算好的剩餘或已過時間、里程碑步驟與進度。預設不含已封存項目。" +
+        "使用者只想看主倒數／精簡畫面（例如「我的主倒數還剩幾天」）時可傳 pinned_only: true，只回傳目前釘選的那一筆並顯示精簡卡片；若尚未釘選任何項目則只回傳提示，不會列出整串清單。",
       inputSchema: {
         include_archived: z.boolean({ error: "include_archived 需為 true 或 false" }).optional(),
         category: categorySchema.optional(),
+        pinned_only: z
+          .boolean({ error: "pinned_only 需為 true 或 false" })
+          .optional()
+          .describe("預設 false。true 時只回傳目前釘選的主項目（精簡卡片），忽略 include_archived 與 category"),
       },
       annotations: { readOnlyHint: true },
       _meta: TOOL_UI_META,
     },
-    async ({ include_archived, category }) => {
+    async ({ include_archived, category, pinned_only }) => {
       try {
+        if (pinned_only) {
+          const compact = toPinnedOnly(await buildList(false));
+          return ok(pinnedOnlyText(compact), compact as unknown as Record<string, unknown>);
+        }
         const data = await buildList(!!include_archived, category);
         const lines = data.milestones.map(describe);
         const text = lines.length ? `共 ${lines.length} 個項目：\n${lines.join("\n")}` : "目前沒有任何項目。";
-        return ok(text, data);
+        return ok(text, data as unknown as Record<string, unknown>);
       } catch (err) {
         return errorResult(err);
       }
