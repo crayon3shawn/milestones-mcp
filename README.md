@@ -110,7 +110,7 @@ npm run key:new -- <user_id> [標籤] [--remote]
 
 | 工具 | 說明 | 主要參數 |
 | --- | --- | --- |
-| `list_milestones` | 列出項目，回傳互動卡片 + structuredContent（計算好的模式、剩餘／已過時間、步驟與進度） | `include_archived?`、`category?` |
+| `list_milestones` | 列出項目，回傳互動卡片 + structuredContent（計算好的模式、剩餘／已過時間、步驟與進度）；`pinned_only: true` 只回傳釘選項目（精簡卡片） | `include_archived?`、`category?`、`pinned_only?`（預設 `false`） |
 | `create_milestone` | 新增項目 | `title`、`target_date`、`target_time?`、`mode?`（預設 `auto`）、`timezone?`、`note?`、`category?`、`pinned?` |
 | `update_milestone` | 更新欄位、釘選／取消釘選、封存／取消封存；`target_time`／`note`／`category` 傳 `null` 或空字串可清除 | `id` + 任意欄位、`pinned?`、`archived?` |
 | `delete_milestone` | 刪除項目與其所有步驟 | `id` |
@@ -121,6 +121,14 @@ npm run key:new -- <user_id> [標籤] [--remote]
 - 所有輸入都用 zod 驗證，錯誤會回傳 `isError: true` 並附上中文說明
 - 釘選新項目時會在同一個 D1 batch 交易中取消原本的釘選；資料表另有 `(user_id) WHERE pinned = 1` 的 partial unique index 保證唯一
 - 封存釘選中的項目會一併取消釘選；釘選已封存的項目會同時取消封存
+
+### 精簡模式（`pinned_only`）
+
+使用者只想看主倒數時，呼叫 `list_milestones` 並傳 `pinned_only: true`：
+
+- 只回傳目前釘選（且未封存）的那一筆，`structuredContent` 會多帶 `pinned_only: true` 與 `total_count`（完整清單的項目數），`count` 為 0 或 1；此模式忽略 `include_archived` 與 `category`
+- 尚未釘選任何項目時，`milestones` 為空陣列，文字內容為「尚未釘選任何項目」的提示，不會列出整串清單
+- 互動卡片只顯示釘選的大倒數／正數累計（含里程碑進度條）與「展開全部」按鈕；未釘選時顯示精簡提示與「查看全部」按鈕；完整列表上方也有「只看主倒數」可切回精簡模式
 
 ### `list_milestones` 的 structuredContent
 
