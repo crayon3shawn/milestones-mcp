@@ -14,8 +14,8 @@ SINGLE_USER_ID = "owner"
 [[d1_databases]]
 binding = "DB"
 database_name = "milestones-mcp"
-# placeholder：執行 `wrangler d1 create milestones-mcp` 後換成實際的 database_id
-database_id = "00000000-0000-0000-0000-000000000000"
+# 執行 `wrangler d1 create milestones-mcp` 後換成實際的 database_id
+database_id = "4aae1ce3-912b-4593-8e95-5f39ccd3a0c2"
 migrations_dir = "migrations"
 
 [observability]
