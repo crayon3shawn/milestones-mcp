@@ -6,8 +6,13 @@
  *
  * Note: the whole HTML is wrapped in String.raw, so the inline script must not use
  * backticks or a dollar sign followed by an opening brace.
+ *
+ * UI text is English by default; zh-TW is picked from the host's hostContext.locale,
+ * then navigator.language.
  */
-export const APP_HTML = String.raw`<!DOCTYPE html>
+import pkg from "../package.json" with { type: "json" };
+
+const TEMPLATE = String.raw`<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
@@ -139,12 +144,10 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
 </style>
 </head>
 <body>
-<div id="app"><div class="loading">Loading…</div></div>
+<div id="app"><div class="loading">…</div></div>
 <script>
 (function () {
   "use strict";
-
-  var PRESET_CATEGORIES = ["Visa", "License", "Life", "Benefits"];
 
   var state = {
     data: null,
@@ -168,10 +171,10 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
   function notify(method, params) { send({ jsonrpc: "2.0", method: method, params: params || {} }); }
   function request(method, params, timeoutMs) {
     return new Promise(function (resolve, reject) {
-      if (!hasHost) { reject(new Error("No MCP host found")); return; }
+      if (!hasHost) { reject(new Error(t("noHost"))); return; }
       var id = nextId++;
       var timer = setTimeout(function () {
-        if (pending[id]) { delete pending[id]; reject(new Error("Timed out waiting for a response")); }
+        if (pending[id]) { delete pending[id]; reject(new Error(t("timeout"))); }
       }, timeoutMs || 30000);
       pending[id] = { resolve: resolve, reject: reject, timer: timer };
       send({ jsonrpc: "2.0", id: id, method: method, params: params || {} });
@@ -187,7 +190,7 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
       if (!p) return;
       delete pending[msg.id];
       clearTimeout(p.timer);
-      if (msg.error) p.reject(new Error(msg.error.message || "The host returned an error"));
+      if (msg.error) p.reject(new Error(msg.error.message || t("hostError")));
       else p.resolve(msg.result);
       return;
     }
@@ -218,7 +221,7 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
       }
       render();
     } else if (result.isError) {
-      showError(resultText(result) || "Something went wrong");
+      showError(resultText(result) || t("genericError"));
     } else if (!state.data) {
       refresh();
     }
@@ -226,7 +229,7 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
 
   function callTool(name, args) {
     return request("tools/call", { name: name, arguments: args || {} }).then(function (res) {
-      if (res && res.isError) throw new Error(resultText(res) || "Operation failed");
+      if (res && res.isError) throw new Error(resultText(res) || t("actionFailed"));
       return res;
     });
   }
@@ -257,6 +260,87 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
   function showError(message) { state.error = message; render(); }
 
   // ---------- D-Day math (mirrors src/time.ts exactly; keep in sync) ----------
+  // ---------- i18n (en default, zh-TW from hostContext.locale / navigator.language) ----------
+  var MESSAGES = {
+    en: {
+      presetCategories: ["Work", "Personal", "Health", "Travel"],
+      noHost: "No MCP host found", timeout: "Timed out waiting for a response", hostError: "The host returned an error",
+      genericError: "Something went wrong", actionFailed: "Operation failed",
+      dismiss: "Dismiss", loading: "Loading…", openInHost: "Open this card in a client that supports MCP Apps.",
+      showPinnedOnly: "Show pinned only", noPinnedTitle: "No pinned item yet",
+      noPinnedHint: "Tap \u201c📌 Pin\u201d on an item below to feature it at the top of the widget",
+      allDdays: "All D-Days", newDday: "+ New D-Day", emptyCategory: "No items in this category",
+      emptyAll: "No items yet. Tap \u201c+ New D-Day\u201d to get started!",
+      compactHint: "You have {items}. Open the full list and tap \u201c📌 Pin\u201d to show one here.",
+      compactEmpty: "No items yet. Open the full list to add one.",
+      viewAll: "View all", showAll: "Show all", showAllN: "Show all ({n})",
+      heroTag: "📌 Pinned to widget",
+      phaseCountdown: "Countdown", phaseToday: "Today", phaseMilestone: "Milestone",
+      tagPinned: "📌 Widget", tagMilestone: "★ Milestone", tagArchived: "Archived",
+      all: "All", hideArchived: "Hide archived", showArchived: "Show archived",
+      pinned: "📌 Pinned", pin: "📌 Pin", edit: "Edit", unarchive: "Unarchive", archive: "Archive",
+      confirmDelete: "Confirm delete?", del: "Delete", cancel: "Cancel",
+      titlePlaceholder: "e.g. Driving test, Marathon, Moved to Tokyo",
+      categoryPlaceholder: "Work, Personal, Health…", notePlaceholder: "Note (optional)",
+      needTitle: "Please enter a title", needDate: "Please pick a date",
+      formNew: "New D-Day", formEdit: "Edit \u201c{t}\u201d",
+      fTitle: "Title", fDate: "Date", fTime: "Time (optional, defaults to 00:00)", fTz: "Time zone (IANA)",
+      fCategory: "Category (optional)", fNote: "Note", fPin: "📌 Pin as the main widget item (unpins the current one)",
+      ddayHint: "Future dates count down (D-N), today is D-Day, and past dates automatically become milestones (D+N).",
+      create: "Create", save: "Save",
+      year: "{n} year", years: "{n} years", month: "{n} month", months: "{n} months",
+      day: "{n} day", days: "{n} days", item: "{n} item", items: "{n} items",
+      subLeft: "{d}d {clock} left", subToday: "It's today!", subAgo: "{ymd} ago",
+      weekdays: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+      monthNames: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+      date: "{w}, {mn} {d}, {y}"
+    },
+    "zh-TW": {
+      presetCategories: ["工作", "生活", "健康", "旅行"],
+      noHost: "找不到 MCP host", timeout: "等待回應逾時", hostError: "host 回傳錯誤",
+      genericError: "發生錯誤", actionFailed: "操作失敗",
+      dismiss: "關閉", loading: "載入中…", openInHost: "請在支援 MCP Apps 的客戶端中開啟此卡片。",
+      showPinnedOnly: "只看主倒數", noPinnedTitle: "尚未釘選主項目",
+      noPinnedHint: "在下方項目按「📌 釘選」即可顯示在最上方",
+      allDdays: "全部 D-Day", newDday: "+ 新增 D-Day", emptyCategory: "這個分類沒有項目",
+      emptyAll: "還沒有任何項目，按「+ 新增 D-Day」開始吧！",
+      compactHint: "共有 {items}，到完整列表按「📌 釘選」即可顯示在這裡",
+      compactEmpty: "還沒有任何項目，先到完整列表新增一個吧",
+      viewAll: "查看全部", showAll: "展開全部", showAllN: "展開全部（{n}）",
+      heroTag: "📌 主倒數",
+      phaseCountdown: "倒數", phaseToday: "今天", phaseMilestone: "里程碑",
+      tagPinned: "📌 主倒數", tagMilestone: "★ 里程碑", tagArchived: "已封存",
+      all: "全部", hideArchived: "隱藏已封存", showArchived: "顯示已封存",
+      pinned: "📌 已釘選", pin: "📌 釘選", edit: "編輯", unarchive: "取消封存", archive: "封存",
+      confirmDelete: "確定刪除？", del: "刪除", cancel: "取消",
+      titlePlaceholder: "例如：駕照路考、半程馬拉松、搬到台北",
+      categoryPlaceholder: "工作、生活、健康…", notePlaceholder: "備註（可選）",
+      needTitle: "請輸入標題", needDate: "請選擇日期",
+      formNew: "新增 D-Day", formEdit: "編輯「{t}」",
+      fTitle: "標題", fDate: "日期", fTime: "時間（可選，未填為 00:00）", fTz: "時區（IANA）",
+      fCategory: "分類（可選）", fNote: "備註", fPin: "📌 釘選為主項目（會取消原本的釘選）",
+      ddayHint: "未來日期倒數（D-N），當天為 D-Day，過去的日期自動成為里程碑（D+N）。",
+      create: "新增", save: "儲存",
+      year: "{n} 年", years: "{n} 年", month: "{n} 個月", months: "{n} 個月",
+      day: "{n} 天", days: "{n} 天", item: "{n} 個項目", items: "{n} 個項目",
+      subLeft: "還有 {d} 天 {clock}", subToday: "就是今天！", subAgo: "{ymd}前",
+      weekdays: ["日", "一", "二", "三", "四", "五", "六"],
+      monthNames: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"],
+      date: "{y} 年 {mn} 月 {d} 日（週{w}）"
+    }
+  };
+  function pickLocale(tag) { return String(tag || "").toLowerCase().indexOf("zh") === 0 ? "zh-TW" : "en"; }
+  var locale = "en";
+  function t(key, vars) {
+    var str = MESSAGES[locale][key];
+    if (str === undefined) str = MESSAGES.en[key];
+    if (vars && typeof str === "string") {
+      str = str.replace(/\{(\w+)\}/g, function (m, k) { return vars[k] !== undefined ? String(vars[k]) : m; });
+    }
+    return str;
+  }
+  function count(n, one, many) { return t(n === 1 ? one : many, { n: n }); }
+
   var DAY = 86400000, HOUR = 3600000, MINUTE = 60000;
   var fmtCache = {};
   function zoned(epoch, tz) {
@@ -265,7 +349,7 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
       try {
         f = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
       } catch (e) {
-        f = new Intl.DateTimeFormat("en-US", { timeZone: "Australia/Brisbane", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        f = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
       }
       fmtCache[tz] = f;
     }
@@ -300,12 +384,12 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
     while (total > 0 && naive(a) > eMs) { total--; a = addMonths(s, total); }
     return { years: Math.floor(total / 12), months: total % 12, days: Math.floor((eMs - naive(a)) / DAY) };
   }
-  function plural(n, unit) { return n + " " + unit + (n === 1 ? "" : "s"); }
   function ymdText(d) {
     var head = [];
-    if (d.years > 0) head.push(plural(d.years, "year"));
-    if (d.months > 0) head.push(plural(d.months, "month"));
-    return head.length ? head.join(" ") + " · " + plural(d.days, "day") : plural(d.days, "day");
+    if (d.years > 0) head.push(count(d.years, "year", "years"));
+    if (d.months > 0) head.push(count(d.months, "month", "months"));
+    var dayPart = count(d.days, "day", "days");
+    return head.length ? head.join(" ") + " · " + dayPart : dayPart;
   }
   // Signed calendar-date difference target - today (positive = future, 0 = today, negative = past)
   function calendarDayDelta(target, today) { return Math.round((naive(dateOnly(target)) - naive(dateOnly(today))) / DAY); }
@@ -313,7 +397,7 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
   function pad(n) { return (n < 10 ? "0" : "") + n; }
 
   function liveStatus(item, now) {
-    var tz = item.timezone || "Australia/Brisbane";
+    var tz = item.timezone || "UTC";
     var today = zoned(now, tz);
     var target = parseYmd(item.target_date);
     if (!target) return { phase: item.status.phase, label: item.status.dday_label, sub: "" };
@@ -326,16 +410,30 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
       var h = Math.floor(rest / HOUR); rest -= h * HOUR;
       var m = Math.floor(rest / MINUTE); rest -= m * MINUTE;
       var s = Math.floor(rest / 1000);
-      sub = days + "d " + pad(h) + ":" + pad(m) + ":" + pad(s) + " left";
+      sub = t("subLeft", { d: days, clock: pad(h) + ":" + pad(m) + ":" + pad(s) });
     } else if (phase === "today") {
-      sub = "It's today!";
+      sub = t("subToday");
     } else {
-      sub = ymdText(calDiff(dateOnly(target), dateOnly(today))) + " ago";
+      sub = t("subAgo", { ymd: ymdText(calDiff(dateOnly(target), dateOnly(today))) });
     }
     return { phase: phase, delta: delta, label: ddayLabel(delta), sub: sub };
   }
 
-  var PHASE_TEXT = { countdown: "Countdown", today: "Today", milestone: "Milestone" };
+  var PHASE_TEXT = { countdown: "phaseCountdown", today: "phaseToday", milestone: "phaseMilestone" };
+  function setLocale(tag) {
+    locale = pickLocale(tag);
+    document.documentElement.lang = locale === "zh-TW" ? "zh-Hant-TW" : "en";
+  }
+  setLocale(typeof navigator !== "undefined" ? navigator.language : "");
+  // Server date_text is English; other locales format the date client-side
+  function dateText(it) {
+    if (locale === "en") return it.status.date_text;
+    var p = parseYmd(it.target_date);
+    if (!p) return it.target_date || "";
+    var wd = new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay();
+    var base = t("date", { y: p.year, mn: t("monthNames")[p.month - 1], d: p.day, w: t("weekdays")[wd] });
+    return it.target_time ? base + " " + it.target_time : base;
+  }
   var PHASE_CLASS = { countdown: "down", today: "today", milestone: "up" };
 
   // ---------- DOM helpers ----------
@@ -374,11 +472,11 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
     if (state.error) {
       app.appendChild(h("div", { class: "toast", role: "alert" },
         h("span", { text: state.error }),
-        h("button", { class: "x", "aria-label": "Dismiss", onclick: function () { state.error = null; render(); } }, "×")));
+        h("button", { class: "x", "aria-label": t("dismiss"), onclick: function () { state.error = null; render(); } }, "×")));
     }
 
     if (!state.data) {
-      app.appendChild(h("div", { class: "loading", text: hasHost ? "Loading…" : "Open this card in a client that supports MCP Apps." }));
+      app.appendChild(h("div", { class: "loading", text: hasHost ? t("loading") : t("openInHost") }));
       reportSize();
       return;
     }
@@ -397,14 +495,14 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
     if (pinned) {
       app.appendChild(renderHero(pinned));
       app.appendChild(h("div", { class: "compact-actions" },
-        h("button", { class: "link-btn", disabled: state.busy, onclick: function () { setPinnedOnly(true); } }, "Show pinned only")));
+        h("button", { class: "link-btn", disabled: state.busy, onclick: function () { setPinnedOnly(true); } }, t("showPinnedOnly"))));
     } else app.appendChild(h("div", { class: "hero-empty" },
-      h("div", { text: "No pinned item yet" }),
-      h("div", { class: "hint", text: "Tap \"📌 Pin\" on an item below to feature it at the top of the widget" })));
+      h("div", { text: t("noPinnedTitle") }),
+      h("div", { class: "hint", text: t("noPinnedHint") })));
 
     app.appendChild(h("div", { class: "section-head" },
-      h("h2", { text: "All D-Days" }),
-      h("button", { class: "btn-primary", disabled: state.busy, onclick: function () { state.editing = "new"; state.confirmDelete = null; render(); } }, "+ New D-Day")));
+      h("h2", { text: t("allDdays") }),
+      h("button", { class: "btn-primary", disabled: state.busy, onclick: function () { state.editing = "new"; state.confirmDelete = null; render(); } }, t("newDday"))));
 
     app.appendChild(renderFilters(items));
 
@@ -412,7 +510,7 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
 
     var visible = items.filter(function (it) { return !state.cat || it.category === state.cat; });
     if (!visible.length) {
-      app.appendChild(h("div", { class: "empty", text: items.length ? "No items in this category" : "No items yet. Tap \"+ New D-Day\" to get started!" }));
+      app.appendChild(h("div", { class: "empty", text: items.length ? t("emptyCategory") : t("emptyAll") }));
     }
     visible.forEach(function (it) {
       app.appendChild(state.editing === it.id ? renderForm(it) : renderCard(it));
@@ -437,13 +535,13 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
     if (!pinned) {
       var total = state.data.total_count || 0;
       return h("div", { class: "compact-empty" },
-        h("div", { text: "No pinned item yet" }),
-        h("div", { class: "hint", text: total ? "You have " + plural(total, "item") + ". Open the full list and tap \"📌 Pin\" to show one here." : "No items yet. Open the full list to add one." }),
+        h("div", { text: t("noPinnedTitle") }),
+        h("div", { class: "hint", text: total ? t("compactHint", { items: count(total, "item", "items") }) : t("compactEmpty") }),
         h("div", { class: "compact-actions" },
-          h("button", { class: "btn", disabled: state.busy, onclick: function () { setPinnedOnly(false); } }, "View all")));
+          h("button", { class: "btn", disabled: state.busy, onclick: function () { setPinnedOnly(false); } }, t("viewAll"))));
     }
     var wrap = h("div", { class: "compact-card" }, renderHero(pinned));
-    var more = state.data.total_count > 1 ? "Show all (" + state.data.total_count + ")" : "Show all";
+    var more = state.data.total_count > 1 ? t("showAllN", { n: state.data.total_count }) : t("showAll");
     wrap.appendChild(h("div", { class: "compact-actions" },
       h("button", { class: "btn", disabled: state.busy, onclick: function () { setPinnedOnly(false); } }, more)));
     return wrap;
@@ -452,10 +550,10 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
   function renderHero(it) {
     var countWrap = h("div");
     var hero = h("div", { class: "hero" },
-      h("div", { class: "hero-tag", text: "📌 Pinned to widget" }),
+      h("div", { class: "hero-tag", text: t("heroTag") }),
       h("div", { class: "hero-title", text: it.title }),
       countWrap,
-      h("div", { class: "hero-date", text: it.status.date_text }),
+      h("div", { class: "hero-date", text: dateText(it) }),
       it.note ? h("div", { class: "hero-note", text: it.note }) : null);
 
     var lastPhase = null;
@@ -464,7 +562,7 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
       if (st.phase !== lastPhase) {
         lastPhase = st.phase;
         countWrap.textContent = "";
-        countWrap.appendChild(h("div", { class: "hero-label " + PHASE_CLASS[st.phase], text: PHASE_TEXT[st.phase] }));
+        countWrap.appendChild(h("div", { class: "hero-label " + PHASE_CLASS[st.phase], text: t(PHASE_TEXT[st.phase]) }));
         countWrap.appendChild(h("div", { class: "hero-days" },
           h("span", { class: "big num" + (st.phase === "milestone" ? " up" : ""), "data-k": "label" })));
         countWrap.appendChild(h("div", { class: "hero-sub num", "data-k": "sub" }));
@@ -481,7 +579,7 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
     items.forEach(function (it) { if (it.category && cats.indexOf(it.category) < 0) cats.push(it.category); });
     var row = h("div", { class: "filters" });
     if (cats.length) {
-      row.appendChild(h("button", { class: "chip" + (state.cat ? "" : " on"), onclick: function () { state.cat = null; render(); } }, "All"));
+      row.appendChild(h("button", { class: "chip" + (state.cat ? "" : " on"), onclick: function () { state.cat = null; render(); } }, t("all")));
       cats.forEach(function (c) {
         row.appendChild(h("button", { class: "chip" + (state.cat === c ? " on" : ""), onclick: function () { state.cat = state.cat === c ? null : c; render(); } }, c));
       });
@@ -490,7 +588,7 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
       class: "chip" + (state.includeArchived ? " on" : ""),
       disabled: state.busy,
       onclick: function () { state.includeArchived = !state.includeArchived; act(function () {}); }
-    }, state.includeArchived ? "Hide archived" : "Show archived"));
+    }, state.includeArchived ? t("hideArchived") : t("showArchived")));
     return row;
   }
 
@@ -504,16 +602,16 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
       if (st.phase !== lastPhase) {
         lastPhase = st.phase;
         count.textContent = "";
-        count.appendChild(h("div", { class: "pre " + PHASE_CLASS[st.phase], text: PHASE_TEXT[st.phase] }));
+        count.appendChild(h("div", { class: "pre " + PHASE_CLASS[st.phase], text: t(PHASE_TEXT[st.phase]) }));
         count.appendChild(h("div", { class: "days num" + (st.phase === "milestone" ? " up" : ""), "data-k": "d" }));
         count.appendChild(h("div", { class: "sub num", "data-k": "s" }));
         card.className = "card" + (it.pinned ? " pinned" : "") + (st.phase === "milestone" ? " up" : "") + (it.archived ? " archived" : "");
         tagWrap.textContent = "";
         append(tagWrap, [
-          it.pinned ? h("span", { class: "tag pin", text: "📌 Widget" }) : null,
-          st.phase === "milestone" ? h("span", { class: "tag up", text: "★ Milestone" }) : null,
+          it.pinned ? h("span", { class: "tag pin", text: t("tagPinned") }) : null,
+          st.phase === "milestone" ? h("span", { class: "tag up", text: t("tagMilestone") }) : null,
           it.category ? h("span", { class: "tag cat", text: it.category }) : null,
-          it.archived ? h("span", { class: "tag arch", text: "Archived" }) : null
+          it.archived ? h("span", { class: "tag arch", text: t("tagArchived") }) : null
         ]);
       }
       count.querySelector("[data-k=d]").textContent = st.label;
@@ -524,7 +622,7 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
       h("div", { class: "card-main" },
         h("div", { class: "card-info" },
           h("div", { class: "card-title" }, it.title, tagWrap),
-          h("div", { class: "card-date", text: it.status.date_text + (it.timezone !== state.data.default_timezone ? " (" + it.timezone + ")" : "") }),
+          h("div", { class: "card-date", text: dateText(it) + (it.timezone !== state.data.default_timezone ? " (" + it.timezone + ")" : "") }),
           it.note ? h("div", { class: "card-note", text: it.note }) : null),
         count),
       renderActions(it)
@@ -538,12 +636,12 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
       it.archived ? null : h("button", {
         class: "btn" + (it.pinned ? " pin-on" : ""), disabled: state.busy,
         onclick: function () { act(function () { return callTool("update_milestone", { id: it.id, pinned: !it.pinned }); }); }
-      }, it.pinned ? "📌 Pinned" : "📌 Pin"),
-      h("button", { class: "btn", disabled: state.busy, onclick: function () { state.editing = it.id; state.confirmDelete = null; render(); } }, "Edit"),
+      }, it.pinned ? t("pinned") : t("pin")),
+      h("button", { class: "btn", disabled: state.busy, onclick: function () { state.editing = it.id; state.confirmDelete = null; render(); } }, t("edit")),
       h("button", {
         class: "btn", disabled: state.busy,
         onclick: function () { act(function () { return callTool("update_milestone", { id: it.id, archived: !it.archived }); }); }
-      }, it.archived ? "Unarchive" : "Archive"),
+      }, it.archived ? t("unarchive") : t("archive")),
       h("button", {
         class: "btn danger" + (confirming ? " confirm" : ""), disabled: state.busy,
         onclick: function () {
@@ -551,8 +649,8 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
           state.confirmDelete = null;
           act(function () { return callTool("delete_milestone", { id: it.id }); });
         }
-      }, confirming ? "Confirm delete?" : "Delete"),
-      confirming ? h("button", { class: "btn", onclick: function () { state.confirmDelete = null; render(); } }, "Cancel") : null);
+      }, confirming ? t("confirmDelete") : t("del")),
+      confirming ? h("button", { class: "btn", onclick: function () { state.confirmDelete = null; render(); } }, t("cancel")) : null);
   }
 
   function field(label, control, full) {
@@ -561,36 +659,36 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
 
   function renderForm(it) {
     var isNew = !it;
-    var tzDefault = state.data.default_timezone || "Australia/Brisbane";
-    var title = h("input", { class: "in", id: "f-title", maxlength: "200", required: true, placeholder: "e.g. Driving test, Moved to Australia", value: it ? it.title : "" });
+    var tzDefault = state.data.default_timezone || "UTC";
+    var title = h("input", { class: "in", id: "f-title", maxlength: "200", required: true, placeholder: t("titlePlaceholder"), value: it ? it.title : "" });
     var date = h("input", { class: "in", id: "f-date", type: "date", required: true, value: it ? it.target_date : "" });
     var time = h("input", { class: "in", id: "f-time", type: "time", value: it && it.target_time ? it.target_time : "" });
     var tz = h("input", { class: "in", id: "f-tz", placeholder: tzDefault, value: it ? it.timezone : tzDefault });
-    var cats = PRESET_CATEGORIES.slice();
+    var cats = t("presetCategories").slice();
     (state.data.categories || []).forEach(function (c) { if (cats.indexOf(c) < 0) cats.push(c); });
     var listId = "cat-list";
     var datalist = h("datalist", { id: listId });
     cats.forEach(function (c) { datalist.appendChild(h("option", { value: c })); });
-    var category = h("input", { class: "in", id: "f-cat", list: listId, maxlength: "50", placeholder: "Visa, License, Life, Benefits…", value: it && it.category ? it.category : "" });
-    var note = h("textarea", { class: "in", id: "f-note", maxlength: "1000", placeholder: "Note (optional)" });
+    var category = h("input", { class: "in", id: "f-cat", list: listId, maxlength: "50", placeholder: t("categoryPlaceholder"), value: it && it.category ? it.category : "" });
+    var note = h("textarea", { class: "in", id: "f-note", maxlength: "1000", placeholder: t("notePlaceholder") });
     note.value = it && it.note ? it.note : "";
     var pin = h("input", { type: "checkbox", id: "f-pin", checked: it ? it.pinned : false });
 
     function save(e) {
       e.preventDefault();
-      var t = title.value.trim();
-      if (!t) { showError("Please enter a title"); return; }
-      if (!date.value) { showError("Please pick a date"); return; }
+      var ttl = title.value.trim();
+      if (!ttl) { showError(t("needTitle")); return; }
+      if (!date.value) { showError(t("needDate")); return; }
       var tzv = tz.value.trim() || tzDefault;
       var args;
       if (isNew) {
-        args = { title: t, target_date: date.value, timezone: tzv, pinned: pin.checked };
+        args = { title: ttl, target_date: date.value, timezone: tzv, pinned: pin.checked };
         if (time.value) args.target_time = time.value;
         if (category.value.trim()) args.category = category.value.trim();
         if (note.value.trim()) args.note = note.value.trim();
       } else {
         args = {
-          id: it.id, title: t, target_date: date.value, target_time: time.value || "",
+          id: it.id, title: ttl, target_date: date.value, target_time: time.value || "",
           timezone: tzv, category: category.value.trim() || null, note: note.value.trim() || null
         };
         if (pin.checked !== it.pinned) args.pinned = pin.checked;
@@ -600,20 +698,20 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
     }
 
     return h("form", { class: "form", onsubmit: save, "data-form": isNew ? "new" : String(it.id) },
-      h("h3", { text: isNew ? "New D-Day" : "Edit \"" + it.title + "\"" }),
+      h("h3", { text: isNew ? t("formNew") : t("formEdit", { t: it.title }) }),
       h("div", { class: "grid" },
-        field("Title", title, true),
-        field("Date", date),
-        field("Time (optional, defaults to 00:00)", time),
-        field("Time zone (IANA)", tz),
-        field("Category (optional)", category),
+        field(t("fTitle"), title, true),
+        field(t("fDate"), date),
+        field(t("fTime"), time),
+        field(t("fTz"), tz),
+        field(t("fCategory"), category),
         datalist,
-        field("Note", note, true),
-        h("label", { class: "check-line full" }, pin, h("span", { text: "📌 Pin as the main widget item (unpins the current one)" }))),
-      h("div", { class: "hint", text: "Future dates count down (D-N), today is D-Day, and past dates automatically become milestones (D+N)." }),
+        field(t("fNote"), note, true),
+        h("label", { class: "check-line full" }, pin, h("span", { text: t("fPin") }))),
+      h("div", { class: "hint", text: t("ddayHint") }),
       h("div", { class: "form-actions" },
-        h("button", { type: "button", class: "btn", onclick: function () { state.editing = null; render(); } }, "Cancel"),
-        h("button", { type: "submit", class: "btn-primary", disabled: state.busy }, isNew ? "Create" : "Save")));
+        h("button", { type: "button", class: "btn", onclick: function () { state.editing = null; render(); } }, t("cancel")),
+        h("button", { type: "submit", class: "btn-primary", disabled: state.busy }, isNew ? t("create") : t("save"))));
   }
 
   // Preserve unsent form input across re-renders
@@ -663,9 +761,11 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
   if (hasHost) {
     request("ui/initialize", {
       protocolVersion: "2026-01-26",
-      appInfo: { name: "milestones-mcp", version: "0.1.0" },
+      appInfo: { name: "milestones-mcp", version: "__APP_VERSION__" },
       appCapabilities: {}
-    }, 10000).then(function () {
+    }, 10000).then(function (res) {
+      var hc = res && res.hostContext;
+      if (hc && hc.locale) { setLocale(hc.locale); render(); }
       notify("ui/notifications/initialized", {});
     }).catch(function () {
       notify("ui/notifications/initialized", {});
@@ -679,3 +779,5 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
 </body>
 </html>
 `;
+
+export const APP_HTML: string = TEMPLATE.replace("__APP_VERSION__", pkg.version);

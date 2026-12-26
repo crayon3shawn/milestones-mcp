@@ -254,9 +254,9 @@ describe("computeStatus (D-Day model)", () => {
     assert.equal(computeStatus({ target_date: "2026-10-01", timezone: "Australia/Sydney" }, sydNow).day_delta, -2);
   });
 
-  test("invalid time zone falls back to Australia/Brisbane", () => {
+  test("invalid time zone falls back to UTC (DEFAULT_TIMEZONE)", () => {
     const s = computeStatus({ target_date: "2027-08-08", timezone: "Bad/Zone" }, now);
-    assert.equal(s.target_epoch_ms, Date.UTC(2027, 7, 7, 14));
+    assert.equal(s.target_epoch_ms, Date.UTC(2027, 7, 8));
   });
 
   test("other time zones (Asia/Taipei UTC+8)", () => {

@@ -1,15 +1,18 @@
 #!/usr/bin/env node
 /**
  * 產生新的 API key：
- *   npm run key:new -- [user_id] [label] [--remote]
+ *   npm run key:new -- [user_id] [label] [--remote] [--apply]
  *
  * - 原始 key 只會在終端機印出這一次，請立即保存；資料庫只存 SHA-256。
  * - 印出把使用者與 key_hash 寫進 D1 的 wrangler d1 execute 指令（預設 --local）。
+ * - 加上 --apply 則直接執行該指令，不必再手動複製貼上。
  */
+import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 
 const args = process.argv.slice(2);
 const remote = args.includes("--remote");
+const apply = args.includes("--apply");
 const positional = args.filter((a) => !a.startsWith("--"));
 const userId = positional[0] || "owner";
 const label = positional[1] || "default";
@@ -37,8 +40,21 @@ console.log("");
 console.log(`使用者：${userId}　標籤：${label}`);
 console.log(`SHA-256：${hash}`);
 console.log("");
-console.log("寫入 D1：");
-console.log(`npx wrangler d1 execute milestones-mcp ${target} --command "${sql.replaceAll('"', '\\"')}"`);
+if (apply) {
+  console.log(`寫入 D1（${target}）…`);
+  const r = spawnSync("npx", ["wrangler", "d1", "execute", "milestones-mcp", target, "--command", sql], {
+    stdio: "inherit",
+  });
+  if (r.status !== 0) {
+    console.error("寫入失敗；請確認已執行 migrations，或改用下面印出的指令手動寫入。");
+    console.log(`npx wrangler d1 execute milestones-mcp ${target} --command "${sql.replaceAll('"', '\\"')}"`);
+    process.exit(r.status ?? 1);
+  }
+  console.log("已寫入。");
+} else {
+  console.log("寫入 D1（或加上 --apply 自動執行）：");
+  console.log(`npx wrangler d1 execute milestones-mcp ${target} --command "${sql.replaceAll('"', '\\"')}"`);
+}
 console.log("");
 console.log("撤銷此 key：");
 console.log(

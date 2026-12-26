@@ -11,6 +11,9 @@ export interface AuthEnv {
   SINGLE_USER_ID?: string;
 }
 
+/** last_used_at 最多每 5 分鐘更新一次。 */
+export const LAST_USED_THROTTLE_MS = 5 * 60_000;
+
 export interface AuthResult {
   userId: string;
   via: "d1" | "secret";
@@ -34,11 +37,14 @@ export function constantTimeEqual(a: string, b: string): boolean {
 export function extractApiKey(request: Request): string | null {
   const auth = request.headers.get("authorization");
   if (auth) {
-    const m = /^Bearer\s+(.+)$/i.exec(auth.trim());
-    if (m && m[1]!.trim()) return m[1]!.trim();
+    // 接受 "Bearer <key>"、重複的 "Bearer Bearer <key>"，以及沒有 scheme 的 "<key>"
+    // （xAI remote MCP 的 authorization 欄位未載明是否會自動加上 Bearer）
+    let value = auth.trim();
+    while (/^Bearer\s+/i.test(value)) value = value.replace(/^Bearer\s+/i, "").trim();
+    if (value && !/\s/.test(value) && !/^Bearer$/i.test(value)) return value;
   }
   const header = request.headers.get("x-api-key");
-  if (header && header.trim()) return header.trim();
+  if (header?.trim()) return header.trim();
   return null;
 }
 
@@ -48,14 +54,19 @@ export async function authenticate(request: Request, env: AuthEnv): Promise<Auth
   const hash = await sha256Hex(key);
 
   const row = await env.DB.prepare(
-    "SELECT id, user_id, key_hash FROM api_keys WHERE key_hash = ? AND revoked_at IS NULL",
+    "SELECT id, user_id, key_hash, last_used_at FROM api_keys WHERE key_hash = ? AND revoked_at IS NULL",
   )
     .bind(hash)
-    .first<{ id: number; user_id: string; key_hash: string }>();
+    .first<{ id: number; user_id: string; key_hash: string; last_used_at: string | null }>();
   if (row && constantTimeEqual(row.key_hash, hash)) {
-    await env.DB.prepare("UPDATE api_keys SET last_used_at = ? WHERE id = ?")
-      .bind(new Date().toISOString(), row.id)
-      .run();
+    // 節流：每把 key 最多每 LAST_USED_THROTTLE_MS 寫一次，避免每個請求都產生 D1 寫入
+    const now = Date.now();
+    const last = row.last_used_at ? Date.parse(row.last_used_at) : NaN;
+    if (!(now - last < LAST_USED_THROTTLE_MS)) {
+      await env.DB.prepare("UPDATE api_keys SET last_used_at = ? WHERE id = ?")
+        .bind(new Date(now).toISOString(), row.id)
+        .run();
+    }
     return { userId: row.user_id, via: "d1" };
   }
 

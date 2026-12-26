@@ -1,6 +1,7 @@
 /**
  * D1 data access. Every query is scoped to the authenticated user_id and uses bind parameters.
  */
+import { ValidationError } from "./time.ts";
 
 export interface MilestoneRow {
   id: number;
@@ -18,6 +19,8 @@ export interface MilestoneRow {
   created_at: string;
   updated_at: string;
 }
+
+export { ValidationError };
 
 export class NotFoundError extends Error {
   constructor(message: string) {
@@ -68,7 +71,7 @@ export async function getMilestone(db: D1Database, userId: string, id: number): 
 
 async function requireMilestone(db: D1Database, userId: string, id: number): Promise<MilestoneRow> {
   const m = await getMilestone(db, userId, id);
-  if (!m) throw new NotFoundError(`Item #${id} not found`);
+  if (!m) throw new NotFoundError(`Milestone #${id} not found`);
   return m;
 }
 
@@ -140,7 +143,7 @@ export async function createMilestone(
       ts,
     )
     .first<{ id: number }>();
-  if (!inserted) throw new Error("Failed to create item");
+  if (!inserted) throw new Error("insert into milestones returned no row");
   if (input.pinned) await setPinned(db, userId, inserted.id, true);
   return requireMilestone(db, userId, inserted.id);
 }
@@ -202,7 +205,7 @@ export async function updateMilestone(
     );
   }
   if (patch.pinned === true) {
-    if (patch.archived === true) throw new Error("An item cannot be pinned and archived at the same time");
+    if (patch.archived === true) throw new ValidationError("An item cannot be pinned and archived at the same time");
     statements.push(unpinOthersStmt(db, userId, id, ts));
     statements.push(
       db

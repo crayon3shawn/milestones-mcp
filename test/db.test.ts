@@ -106,7 +106,7 @@ describe("user isolation", () => {
     assert.equal(await getMilestone(db, "bob", m.id), null);
     assert.equal((await listMilestones(db, "bob")).length, 0);
     await assert.rejects(updateMilestone(db, "bob", m.id, { title: "hack" }), NotFoundError);
-    await assert.rejects(deleteMilestone(db, "bob", m.id), /Item #\d+ not found/);
+    await assert.rejects(deleteMilestone(db, "bob", m.id), /Milestone #\d+ not found/);
 
     const still = await getMilestone(db, "alice", m.id);
     assert.equal(still!.title, "Driving test");

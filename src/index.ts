@@ -1,18 +1,18 @@
 /**
- * Cloudflare Worker entry: stateless Streamable HTTP MCP server.
- * Each request gets a fresh McpServer + transport (sessionIdGenerator: undefined, enableJsonResponse: true).
+ * Cloudflare Worker 入口：無狀態 Streamable HTTP MCP server。
+ * 每個請求都建立新的 McpServer + transport（sessionIdGenerator: undefined、enableJsonResponse: true）。
  */
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import { authenticate } from "./auth.ts";
+import { authenticate, type AuthResult } from "./auth.ts";
 import { createServer, SERVER_NAME, SERVER_VERSION } from "./server.ts";
 
 export interface Env {
   DB: D1Database;
-  /** Optional single-user fallback key (wrangler secret put API_KEY) */
+  /** 可選：單人模式 fallback key（wrangler secret put API_KEY） */
   API_KEY?: string;
-  /** User id the API_KEY fallback maps to */
+  /** API_KEY fallback 對應的使用者 id */
   SINGLE_USER_ID?: string;
-  /** Default IANA time zone; Australia/Brisbane when unset */
+  /** Default IANA time zone; UTC when unset */
   DEFAULT_TIMEZONE?: string;
 }
 
@@ -59,7 +59,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     return json({ error: "method_not_allowed" }, 405, { Allow: "GET, POST, DELETE, OPTIONS" });
   }
 
-  let auth;
+  let auth: AuthResult | null;
   try {
     auth = await authenticate(request, env);
   } catch (err) {
@@ -91,7 +91,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     console.error("mcp error", err);
     return json({ jsonrpc: "2.0", error: { code: -32603, message: "Internal error" }, id: null }, 500);
   } finally {
-    // In JSON response mode the response is complete once handleRequest returns, so it is safe to close
+    // JSON 回應模式下，handleRequest 回傳時回應已完成，可直接關閉
     await server.close().catch(() => {});
   }
 }

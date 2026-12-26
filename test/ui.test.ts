@@ -56,11 +56,34 @@ describe("UI live status stays in sync with src/time.ts", () => {
 });
 
 describe("UI content", () => {
-  test("English UI with no Chinese text and no step / checkbox features", () => {
+  test("English is the default language and no step / mode features remain", () => {
     assert.match(APP_HTML, /<html lang="en">/);
-    assert.doesNotMatch(APP_HTML, /[\u3400-\u9fff\uff00-\uffef\u3000-\u303f]/);
+    assert.match(APP_HTML, /var locale = "en";/);
     assert.doesNotMatch(APP_HTML, /milestone_step|steps|progress|role: "checkbox"/i);
-    assert.doesNotMatch(APP_HTML, /f-mode|MODE_LABELS/);
+    assert.doesNotMatch(APP_HTML, /f-mode|MODE_LABELS|modeLabel|countup|count-up/i);
+    // no step / mode wording in the zh-TW dictionary either
+    assert.doesNotMatch(APP_HTML, /步驟|模式|正數累計|自動（/);
     assert.match(APP_HTML, /All D-Days/);
+  });
+
+  test("Chinese text only appears inside the zh-TW dictionary", () => {
+    const script = /<script>([\s\S]*)<\/script>/.exec(APP_HTML)![1]!;
+    const start = script.indexOf('"zh-TW": {');
+    const end = script.indexOf("function pickLocale");
+    assert.ok(start > 0 && end > start);
+    const outside = APP_HTML.replace(script.slice(start, end), "");
+    assert.doesNotMatch(outside, /[\u3400-\u9fff\uff00-\uffef\u3000-\u303f]/);
+  });
+
+  test("en and zh-TW dictionaries define the same keys", () => {
+    const script = /<script>([\s\S]*)<\/script>/.exec(APP_HTML)![1]!;
+    const start = script.indexOf("var MESSAGES");
+    const end = script.indexOf("function pickLocale");
+    const messages = new Function(`${script.slice(start, end)}\nreturn MESSAGES;`)() as Record<string, Record<string, unknown>>;
+    assert.deepEqual(Object.keys(messages["zh-TW"]!).sort(), Object.keys(messages.en!).sort());
+  });
+
+  test("appInfo version comes from package.json", () => {
+    assert.doesNotMatch(APP_HTML, /__APP_VERSION__/);
   });
 });

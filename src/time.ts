@@ -12,11 +12,19 @@
  * this exact algorithm; keep the two in sync.
  *
  * - Dates are stored as YYYY-MM-DD with an optional HH:MM (defaults to 00:00).
- * - Instants are interpreted in the item's IANA time zone (default Australia/Brisbane).
+ * - Instants are interpreted in the item's IANA time zone (default UTC, configurable).
  * - "X years Y months" uses calendar months, clamping month-ends (Jan 31 + 1 month = Feb 28/29).
  */
 
-export const DEFAULT_TIMEZONE = "Australia/Brisbane";
+export const DEFAULT_TIMEZONE = "UTC";
+
+/** Bad user input; safe to show to the caller verbatim. */
+export class ValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ValidationError";
+  }
+}
 
 export interface DateParts {
   year: number;
@@ -181,7 +189,7 @@ export function calendarDiff(start: LocalDateTime, end: LocalDateTime): Calendar
   };
 }
 
-function plural(n: number, unit: string): string {
+export function plural(n: number, unit: string): string {
   return `${n} ${unit}${n === 1 ? "" : "s"}`;
 }
 
@@ -306,9 +314,9 @@ export function splitDuration(totalMs: number): Remaining {
 /** UTC instant of the target date/time in its time zone. */
 export function targetEpoch(targetDate: string, targetTime: string | null | undefined, tz: string): number {
   const d = parseDate(targetDate);
-  if (!d) throw new Error(`Invalid date: ${targetDate} (expected YYYY-MM-DD)`);
+  if (!d) throw new ValidationError(`Invalid date: ${targetDate} (expected YYYY-MM-DD)`);
   const t = targetTime ? parseTime(targetTime) : { hour: 0, minute: 0 };
-  if (!t) throw new Error(`Invalid time: ${targetTime} (expected HH:MM)`);
+  if (!t) throw new ValidationError(`Invalid time: ${targetTime} (expected HH:MM)`);
   return zonedToEpoch({ ...d, hour: t.hour, minute: t.minute, second: 0 }, tz);
 }
 

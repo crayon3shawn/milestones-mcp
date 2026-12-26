@@ -10,9 +10,11 @@ import {
   listCategories,
   listMilestones,
   NotFoundError,
+  ValidationError,
   updateMilestone,
   type MilestoneRow,
 } from "./db.ts";
+import pkg from "../package.json" with { type: "json" };
 import { APP_HTML } from "./ui.ts";
 import {
   computeStatus,
@@ -24,7 +26,7 @@ import {
 } from "./time.ts";
 
 export const SERVER_NAME = "milestones-mcp";
-export const SERVER_VERSION = "0.1.0";
+export const SERVER_VERSION: string = pkg.version;
 export const UI_URI = "ui://milestones/app.html";
 export const UI_MIME = "text/html;profile=mcp-app";
 
@@ -63,7 +65,7 @@ const timeSchema = z
 
 const tzSchema = z
   .string({ error: "timezone must be a string" })
-  .refine((v) => isValidTimeZone(v), { message: "timezone must be a valid IANA time zone, e.g. Australia/Brisbane" });
+  .refine((v) => isValidTimeZone(v), { message: "timezone must be a valid IANA time zone, e.g. Europe/London" });
 
 const titleSchema = z
   .string({ error: "title must be a string" })
@@ -115,14 +117,21 @@ function describe(v: MilestoneView): string {
   return parts.join(" | ");
 }
 
-function errorResult(err: unknown): CallToolResult {
+/**
+ * Turns an error into a tool error result. Only errors we raised on purpose
+ * (NotFoundError / ValidationError) are shown verbatim; anything else is logged
+ * and replaced with a generic message so D1/SQLite internals never leak.
+ */
+export function errorResult(err: unknown): CallToolResult {
   let message: string;
-  if (err instanceof NotFoundError) message = err.message;
-  else if (err instanceof Error) {
-    message = /UNIQUE constraint failed/i.test(err.message)
-      ? "Only one item can be pinned per user; please try again"
-      : `Operation failed: ${err.message}`;
-  } else message = `Operation failed: ${String(err)}`;
+  if (err instanceof NotFoundError || err instanceof ValidationError) {
+    message = err.message;
+  } else if (err instanceof Error && /UNIQUE constraint failed: milestones\.user_id/i.test(err.message)) {
+    message = "Only one item per user can be pinned; please retry.";
+  } else {
+    console.error("tool error", err);
+    message = "Internal error, please try again later.";
+  }
   return { isError: true, content: [{ type: "text", text: message }] };
 }
 
@@ -304,7 +313,7 @@ export function createServer(opts: ServerOptions): McpServer {
     async ({ id, ...patch }) => {
       try {
         if (patch.pinned === true && patch.archived === true) {
-          return errorResult(new Error("An item cannot be pinned and archived at the same time"));
+          return errorResult(new ValidationError("An item cannot be pinned and archived at the same time"));
         }
         const row = await updateMilestone(db, userId, id, {
           title: patch.title,
