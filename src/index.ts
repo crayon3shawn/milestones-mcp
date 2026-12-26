@@ -1,6 +1,6 @@
 /**
- * Cloudflare Worker 入口：無狀態 Streamable HTTP MCP server。
- * 每個請求都建立新的 McpServer + transport（sessionIdGenerator: undefined、enableJsonResponse: true）。
+ * Cloudflare Worker entry: stateless Streamable HTTP MCP server.
+ * Each request gets a fresh McpServer + transport (sessionIdGenerator: undefined, enableJsonResponse: true).
  */
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { authenticate } from "./auth.ts";
@@ -8,11 +8,11 @@ import { createServer, SERVER_NAME, SERVER_VERSION } from "./server.ts";
 
 export interface Env {
   DB: D1Database;
-  /** 可選：單人模式 fallback key（wrangler secret put API_KEY） */
+  /** Optional single-user fallback key (wrangler secret put API_KEY) */
   API_KEY?: string;
-  /** API_KEY fallback 對應的使用者 id */
+  /** User id the API_KEY fallback maps to */
   SINGLE_USER_ID?: string;
-  /** 預設時區（IANA），未設定時為 Australia/Brisbane */
+  /** Default IANA time zone; Australia/Brisbane when unset */
   DEFAULT_TIMEZONE?: string;
 }
 
@@ -68,7 +68,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
   }
   if (!auth) {
     return json(
-      { error: "unauthorized", message: "需要有效的 API key（Authorization: Bearer <key> 或 x-api-key）" },
+      { error: "unauthorized", message: "A valid API key is required (Authorization: Bearer <key> or x-api-key)" },
       401,
       { "WWW-Authenticate": 'Bearer realm="milestones-mcp"' },
     );
@@ -91,7 +91,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     console.error("mcp error", err);
     return json({ jsonrpc: "2.0", error: { code: -32603, message: "Internal error" }, id: null }, 500);
   } finally {
-    // JSON 回應模式下，handleRequest 回傳時回應已完成，可直接關閉
+    // In JSON response mode the response is complete once handleRequest returns, so it is safe to close
     await server.close().catch(() => {});
   }
 }

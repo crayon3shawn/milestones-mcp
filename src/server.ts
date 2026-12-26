@@ -1,21 +1,17 @@
 /**
- * MCP server：工具與 ui:// 資源（MCP Apps extension）。
+ * MCP server: tools and the ui:// resource (MCP Apps extension).
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import {
-  addStep,
   createMilestone,
   deleteMilestone,
-  deleteStep,
   listCategories,
   listMilestones,
   NotFoundError,
-  toggleStep,
   updateMilestone,
-  type MilestoneWithSteps,
-  type StepRow,
+  type MilestoneRow,
 } from "./db.ts";
 import { APP_HTML } from "./ui.ts";
 import {
@@ -25,7 +21,6 @@ import {
   parseDate,
   parseTime,
   type MilestoneStatus,
-  type Mode,
 } from "./time.ts";
 
 export const SERVER_NAME = "milestones-mcp";
@@ -50,53 +45,42 @@ export interface ServerOptions {
   now?: () => number;
 }
 
-// ---------- 驗證 schema ----------
+// ---------- Validation schemas ----------
 
 const idSchema = (label: string) =>
-  z.number({ error: `${label}需為正整數` }).int(`${label}需為正整數`).positive(`${label}需為正整數`);
+  z
+    .number({ error: `${label} must be a positive integer` })
+    .int(`${label} must be a positive integer`)
+    .positive(`${label} must be a positive integer`);
 
 const dateSchema = z
-  .string({ error: "日期需為字串 YYYY-MM-DD" })
-  .refine((v) => parseDate(v) !== null, { message: "日期需為有效的 YYYY-MM-DD，例如 2027-08-08" });
+  .string({ error: "date must be a string in YYYY-MM-DD format" })
+  .refine((v) => parseDate(v) !== null, { message: "date must be a valid YYYY-MM-DD date, e.g. 2027-08-08" });
 
 const timeSchema = z
-  .string({ error: "時間需為字串 HH:MM" })
-  .refine((v) => parseTime(v) !== null, { message: "時間需為 HH:MM（24 小時制），例如 09:30" });
+  .string({ error: "time must be a string in HH:MM format" })
+  .refine((v) => parseTime(v) !== null, { message: "time must be HH:MM (24-hour clock), e.g. 09:30" });
 
 const tzSchema = z
-  .string({ error: "時區需為字串" })
-  .refine((v) => isValidTimeZone(v), { message: "時區需為有效的 IANA 時區，例如 Australia/Brisbane" });
-
-const modeSchema = z.enum(["countdown", "countup", "auto"], {
-  error: "mode 只能是 countdown（倒數）、countup（正數累計）或 auto（自動）",
-});
+  .string({ error: "timezone must be a string" })
+  .refine((v) => isValidTimeZone(v), { message: "timezone must be a valid IANA time zone, e.g. Australia/Brisbane" });
 
 const titleSchema = z
-  .string({ error: "標題需為字串" })
+  .string({ error: "title must be a string" })
   .trim()
-  .min(1, "標題不可為空白")
-  .max(200, "標題最多 200 字");
+  .min(1, "title must not be blank")
+  .max(200, "title must be at most 200 characters");
 
-const noteSchema = z.string().trim().max(1000, "備註最多 1000 字");
-const categorySchema = z.string().trim().max(50, "分類最多 50 字");
+const noteSchema = z.string().trim().max(1000, "note must be at most 1000 characters");
+const categorySchema = z.string().trim().max(50, "category must be at most 50 characters");
 
-// ---------- 輸出格式 ----------
-
-export interface StepView {
-  id: number;
-  milestone_id: number;
-  title: string;
-  done: boolean;
-  due_date: string | null;
-  sort_order: number;
-}
+// ---------- Output shapes ----------
 
 export interface MilestoneView {
   id: number;
   title: string;
   target_date: string;
   target_time: string | null;
-  mode: Mode;
   timezone: string;
   note: string | null;
   category: string | null;
@@ -105,30 +89,14 @@ export interface MilestoneView {
   created_at: string;
   updated_at: string;
   status: MilestoneStatus;
-  steps: StepView[];
-  progress: { done: number; total: number; text: string } | null;
 }
 
-export function toStepView(s: StepRow): StepView {
-  return {
-    id: s.id,
-    milestone_id: s.milestone_id,
-    title: s.title,
-    done: !!s.done,
-    due_date: s.due_date,
-    sort_order: s.sort_order,
-  };
-}
-
-export function toMilestoneView(m: MilestoneWithSteps, nowMs: number): MilestoneView {
-  const steps = m.steps.map(toStepView);
-  const done = steps.filter((s) => s.done).length;
+export function toMilestoneView(m: MilestoneRow, nowMs: number): MilestoneView {
   return {
     id: m.id,
     title: m.title,
     target_date: m.target_date,
     target_time: m.target_time,
-    mode: m.mode,
     timezone: m.timezone,
     note: m.note,
     category: m.category,
@@ -137,17 +105,14 @@ export function toMilestoneView(m: MilestoneWithSteps, nowMs: number): Milestone
     created_at: m.created_at,
     updated_at: m.updated_at,
     status: computeStatus(m, nowMs),
-    steps,
-    progress: steps.length ? { done, total: steps.length, text: `${done}/${steps.length} 完成` } : null,
   };
 }
 
 function describe(v: MilestoneView): string {
   const parts = [`${v.pinned ? "📌 " : ""}#${v.id} ${v.title}`, v.status.date_text, v.status.summary];
-  if (v.category) parts.push(`分類：${v.category}`);
-  if (v.progress) parts.push(`步驟 ${v.progress.text}`);
-  if (v.archived) parts.push("已封存");
-  return parts.join("｜");
+  if (v.category) parts.push(`category: ${v.category}`);
+  if (v.archived) parts.push("archived");
+  return parts.join(" | ");
 }
 
 function errorResult(err: unknown): CallToolResult {
@@ -155,9 +120,9 @@ function errorResult(err: unknown): CallToolResult {
   if (err instanceof NotFoundError) message = err.message;
   else if (err instanceof Error) {
     message = /UNIQUE constraint failed/i.test(err.message)
-      ? "每個使用者只能釘選一個項目，請稍後再試"
-      : `操作失敗：${err.message}`;
-  } else message = `操作失敗：${String(err)}`;
+      ? "Only one item can be pinned per user; please try again"
+      : `Operation failed: ${err.message}`;
+  } else message = `Operation failed: ${String(err)}`;
   return { isError: true, content: [{ type: "text", text: message }] };
 }
 
@@ -165,7 +130,7 @@ function ok(text: string, structured: Record<string, unknown>): CallToolResult {
   return { content: [{ type: "text", text }], structuredContent: structured };
 }
 
-/** 空字串視為清除（null），undefined 表示不變更。 */
+/** Empty string clears the field (null); undefined leaves it unchanged. */
 function blankToNull(v: string | null | undefined): string | null | undefined {
   if (v === undefined) return undefined;
   if (v === null) return null;
@@ -186,7 +151,7 @@ export interface ListData {
 
 export type PinnedOnlyData = ListData & { pinned_only: true; total_count: number };
 
-/** 精簡模式：只保留目前釘選（且未封存）的那一筆；沒有釘選時 milestones 為空陣列。 */
+/** Compact mode: keep only the pinned (non-archived) item; milestones is empty when nothing is pinned. */
 export function toPinnedOnly(data: ListData): PinnedOnlyData {
   const pinned = data.milestones.find((m) => m.pinned && !m.archived) ?? null;
   return {
@@ -201,10 +166,10 @@ export function toPinnedOnly(data: ListData): PinnedOnlyData {
 
 export function pinnedOnlyText(data: PinnedOnlyData): string {
   const pinned = data.milestones[0];
-  if (pinned) return `目前釘選的主項目：\n${describe(pinned)}`;
+  if (pinned) return `Pinned item:\n${describe(pinned)}`;
   return data.total_count
-    ? `尚未釘選任何項目（共有 ${data.total_count} 個項目）。可用 update_milestone 設定 pinned: true，或改用完整清單查看全部。`
-    : "尚未釘選任何項目，目前也還沒有任何項目。";
+    ? `No item is pinned yet (${data.total_count} item${data.total_count === 1 ? "" : "s"} in total). Use update_milestone with pinned: true, or list all items instead.`
+    : "No item is pinned yet, and there are no items.";
 }
 
 export function createServer(opts: ServerOptions): McpServer {
@@ -219,8 +184,8 @@ export function createServer(opts: ServerOptions): McpServer {
     "milestones-app",
     UI_URI,
     {
-      title: "倒數與里程碑",
-      description: "倒數、正數累計與里程碑清單的互動卡片",
+      title: "D-Day Countdowns & Milestones",
+      description: "Interactive card for D-Day countdowns (D-N) and milestones (D+N)",
       mimeType: UI_MIME,
       _meta: { ui: UI_META },
     },
@@ -250,17 +215,19 @@ export function createServer(opts: ServerOptions): McpServer {
   server.registerTool(
     "list_milestones",
     {
-      title: "列出倒數與里程碑",
+      title: "List D-Day items",
       description:
-        "列出使用者的倒數／正數累計項目，回傳互動卡片與計算好的剩餘或已過時間、里程碑步驟與進度。預設不含已封存項目。" +
-        "使用者只想看主倒數／精簡畫面（例如「我的主倒數還剩幾天」）時可傳 pinned_only: true，只回傳目前釘選的那一筆並顯示精簡卡片；若尚未釘選任何項目則只回傳提示，不會列出整串清單。",
+        "List the user's D-Day date nodes as an interactive card. Each item is labelled by calendar-date difference in its time zone: " +
+        "future dates are countdowns (D-N), today is D-Day, past dates are milestones (D+N). Archived items are excluded by default. " +
+        "When the user only wants their main countdown / compact view (e.g. \"how many days until my main D-Day?\"), pass pinned_only: true " +
+        "to return just the pinned item as a compact card; if nothing is pinned, only a hint is returned (no full list).",
       inputSchema: {
-        include_archived: z.boolean({ error: "include_archived 需為 true 或 false" }).optional(),
+        include_archived: z.boolean({ error: "include_archived must be true or false" }).optional(),
         category: categorySchema.optional(),
         pinned_only: z
-          .boolean({ error: "pinned_only 需為 true 或 false" })
+          .boolean({ error: "pinned_only must be true or false" })
           .optional()
-          .describe("預設 false。true 時只回傳目前釘選的主項目（精簡卡片），忽略 include_archived 與 category"),
+          .describe("Default false. When true, return only the pinned item (compact card); include_archived and category are ignored"),
       },
       annotations: { readOnlyHint: true },
       _meta: TOOL_UI_META,
@@ -273,7 +240,7 @@ export function createServer(opts: ServerOptions): McpServer {
         }
         const data = await buildList(!!include_archived, category);
         const lines = data.milestones.map(describe);
-        const text = lines.length ? `共 ${lines.length} 個項目：\n${lines.join("\n")}` : "目前沒有任何項目。";
+        const text = lines.length ? `${lines.length} item${lines.length === 1 ? "" : "s"}:\n${lines.join("\n")}` : "No items yet.";
         return ok(text, data as unknown as Record<string, unknown>);
       } catch (err) {
         return errorResult(err);
@@ -284,18 +251,17 @@ export function createServer(opts: ServerOptions): McpServer {
   server.registerTool(
     "create_milestone",
     {
-      title: "新增項目",
+      title: "Create D-Day item",
       description:
-        "新增倒數／正數累計項目。mode：countdown（未來倒數）、countup（從過去某天正數累計）、auto（未來倒數，到期後轉為正數累計）。",
+        "Create a D-Day date node. A future date counts down (D-N), today is D-Day, and once the date passes it automatically becomes a milestone (D+N).",
       inputSchema: {
         title: titleSchema,
-        target_date: dateSchema.describe("目標或起始日期 YYYY-MM-DD"),
-        target_time: timeSchema.optional().describe("可選時間 HH:MM，未填視為 00:00"),
-        mode: modeSchema.optional().describe("預設 auto"),
-        timezone: tzSchema.optional().describe(`IANA 時區，預設 ${defaultTz}`),
+        target_date: dateSchema.describe("Target date YYYY-MM-DD"),
+        target_time: timeSchema.optional().describe("Optional time HH:MM (defaults to 00:00)"),
+        timezone: tzSchema.optional().describe(`IANA time zone, default ${defaultTz}`),
         note: noteSchema.optional(),
-        category: categorySchema.optional().describe("分類，例如：簽證、證照、生活、補助"),
-        pinned: z.boolean({ error: "pinned 需為 true 或 false" }).optional().describe("釘選為小工具主項目（會取消原本的釘選）"),
+        category: categorySchema.optional().describe("Category, e.g. Visa, License, Life, Benefits"),
+        pinned: z.boolean({ error: "pinned must be true or false" }).optional().describe("Pin as the main widget item (unpins the previous one)"),
       },
     },
     async (args) => {
@@ -304,14 +270,13 @@ export function createServer(opts: ServerOptions): McpServer {
           title: args.title,
           target_date: args.target_date,
           target_time: args.target_time ?? null,
-          mode: args.mode ?? "auto",
           timezone: args.timezone ?? defaultTz,
           note: blankToNull(args.note) ?? null,
           category: blankToNull(args.category) ?? null,
           pinned: !!args.pinned,
         });
         const view = toMilestoneView(row, now());
-        return ok(`已新增：${describe(view)}`, { milestone: view });
+        return ok(`Created: ${describe(view)}`, { milestone: view });
       } catch (err) {
         return errorResult(err);
       }
@@ -321,32 +286,30 @@ export function createServer(opts: ServerOptions): McpServer {
   server.registerTool(
     "update_milestone",
     {
-      title: "更新項目",
+      title: "Update D-Day item",
       description:
-        "更新項目欄位，也用來釘選／取消釘選（pinned）與封存／取消封存（archived）。target_time、note、category 傳 null 或空字串可清除。",
+        "Update an item's fields; also used to pin/unpin (pinned) and archive/unarchive (archived). Pass null or an empty string to clear target_time, note or category.",
       inputSchema: {
         id: idSchema("id"),
         title: titleSchema.optional(),
         target_date: dateSchema.optional(),
         target_time: z.union([timeSchema, z.literal(""), z.null()]).optional(),
-        mode: modeSchema.optional(),
         timezone: tzSchema.optional(),
         note: z.union([noteSchema, z.null()]).optional(),
         category: z.union([categorySchema, z.null()]).optional(),
-        pinned: z.boolean({ error: "pinned 需為 true 或 false" }).optional(),
-        archived: z.boolean({ error: "archived 需為 true 或 false" }).optional(),
+        pinned: z.boolean({ error: "pinned must be true or false" }).optional(),
+        archived: z.boolean({ error: "archived must be true or false" }).optional(),
       },
     },
     async ({ id, ...patch }) => {
       try {
         if (patch.pinned === true && patch.archived === true) {
-          return errorResult(new Error("無法同時釘選並封存同一個項目"));
+          return errorResult(new Error("An item cannot be pinned and archived at the same time"));
         }
         const row = await updateMilestone(db, userId, id, {
           title: patch.title,
           target_date: patch.target_date,
           target_time: blankToNull(patch.target_time),
-          mode: patch.mode,
           timezone: patch.timezone,
           note: blankToNull(patch.note),
           category: blankToNull(patch.category),
@@ -354,7 +317,7 @@ export function createServer(opts: ServerOptions): McpServer {
           archived: patch.archived,
         });
         const view = toMilestoneView(row, now());
-        return ok(`已更新：${describe(view)}`, { milestone: view });
+        return ok(`Updated: ${describe(view)}`, { milestone: view });
       } catch (err) {
         return errorResult(err);
       }
@@ -364,76 +327,15 @@ export function createServer(opts: ServerOptions): McpServer {
   server.registerTool(
     "delete_milestone",
     {
-      title: "刪除項目",
-      description: "刪除項目及其所有里程碑步驟（無法復原）。若只是暫時不顯示，請改用 update_milestone 封存。",
+      title: "Delete D-Day item",
+      description: "Permanently delete an item (cannot be undone). To hide it temporarily, archive it with update_milestone instead.",
       inputSchema: { id: idSchema("id") },
       annotations: { destructiveHint: true },
     },
     async ({ id }) => {
       try {
         const row = await deleteMilestone(db, userId, id);
-        return ok(`已刪除：#${row.id} ${row.title}`, { deleted_id: row.id });
-      } catch (err) {
-        return errorResult(err);
-      }
-    },
-  );
-
-  server.registerTool(
-    "add_milestone_step",
-    {
-      title: "新增里程碑步驟",
-      description: "在項目下新增一個子步驟（例如：預約考試、繳費、體檢）。",
-      inputSchema: {
-        milestone_id: idSchema("milestone_id"),
-        title: titleSchema,
-        due_date: dateSchema.optional(),
-        sort_order: z.number({ error: "sort_order 需為整數" }).int("sort_order 需為整數").optional(),
-        done: z.boolean({ error: "done 需為 true 或 false" }).optional(),
-      },
-    },
-    async ({ milestone_id, ...input }) => {
-      try {
-        const step = await addStep(db, userId, milestone_id, input);
-        return ok(`已新增步驟：#${step.id} ${step.title}`, { step: toStepView(step) });
-      } catch (err) {
-        return errorResult(err);
-      }
-    },
-  );
-
-  server.registerTool(
-    "toggle_milestone_step",
-    {
-      title: "切換步驟完成狀態",
-      description: "切換子步驟的完成狀態；指定 done 則直接設定為該值。",
-      inputSchema: {
-        step_id: idSchema("step_id"),
-        done: z.boolean({ error: "done 需為 true 或 false" }).optional(),
-      },
-    },
-    async ({ step_id, done }) => {
-      try {
-        const step = await toggleStep(db, userId, step_id, done);
-        return ok(`步驟「${step.title}」${step.done ? "已完成" : "改為未完成"}`, { step: toStepView(step) });
-      } catch (err) {
-        return errorResult(err);
-      }
-    },
-  );
-
-  server.registerTool(
-    "delete_milestone_step",
-    {
-      title: "刪除里程碑步驟",
-      description: "刪除一個子步驟。",
-      inputSchema: { step_id: idSchema("step_id") },
-      annotations: { destructiveHint: true },
-    },
-    async ({ step_id }) => {
-      try {
-        const step = await deleteStep(db, userId, step_id);
-        return ok(`已刪除步驟：#${step.id} ${step.title}`, { deleted_step_id: step.id });
+        return ok(`Deleted: #${row.id} ${row.title}`, { deleted_id: row.id });
       } catch (err) {
         return errorResult(err);
       }

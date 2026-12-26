@@ -1,5 +1,5 @@
 /**
- * 端對端：透過 Worker 的 fetch handler 走完驗證 → MCP JSON-RPC → D1。
+ * End-to-end: Worker fetch handler -> auth -> MCP JSON-RPC -> D1.
  */
 import { test, describe, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -56,8 +56,8 @@ async function call(name: string, args: Record<string, unknown> = {}, key: strin
   };
 }
 
-describe("HTTP 路由與 CORS", () => {
-  test("/health 與 /", async () => {
+describe("HTTP routing & CORS", () => {
+  test("/health and /", async () => {
     for (const path of ["/health", "/"]) {
       const res = await handleRequest(new Request("https://example.test" + path), env);
       assert.equal(res.status, 200);
@@ -66,7 +66,7 @@ describe("HTTP 路由與 CORS", () => {
     }
   });
 
-  test("其他路徑 404、OPTIONS 204", async () => {
+  test("other paths 404, OPTIONS 204", async () => {
     assert.equal((await handleRequest(new Request("https://example.test/nope"), env)).status, 404);
     const opt = await handleRequest(new Request("https://example.test/mcp", { method: "OPTIONS" }), env);
     assert.equal(opt.status, 204);
@@ -74,33 +74,33 @@ describe("HTTP 路由與 CORS", () => {
   });
 });
 
-describe("驗證", () => {
-  test("沒有 key 或 key 錯誤回 401", async () => {
+describe("auth", () => {
+  test("missing or wrong key returns 401", async () => {
     assert.equal((await rpc("tools/list", {}, null)).status, 401);
     assert.equal((await rpc("tools/list", {}, "wrong")).status, 401);
   });
 
-  test("Bearer 與 x-api-key 都可以，並更新 last_used_at", async () => {
+  test("Bearer and x-api-key both work and update last_used_at", async () => {
     assert.equal((await rpc("tools/list", {}, ALICE_KEY)).status, 200);
     assert.equal((await rpc("tools/list", {}, BOB_KEY, true)).status, 200);
     const row = t.raw.prepare("SELECT last_used_at FROM api_keys WHERE user_id = 'alice'").get() as { last_used_at: string };
     assert.ok(row.last_used_at);
   });
 
-  test("撤銷的 key 無法使用", async () => {
+  test("revoked keys are rejected", async () => {
     t.raw.prepare("UPDATE api_keys SET revoked_at = 'now' WHERE user_id = 'alice'").run();
     assert.equal((await rpc("tools/list", {}, ALICE_KEY)).status, 401);
   });
 
-  test("API_KEY secret fallback 對應 SINGLE_USER_ID，並自動建立使用者", async () => {
+  test("API_KEY secret fallback maps to SINGLE_USER_ID and creates the user", async () => {
     env.API_KEY = SECRET_KEY;
-    const r = await call("create_milestone", { title: "單人", target_date: "2027-01-01" }, SECRET_KEY);
+    const r = await call("create_milestone", { title: "Solo", target_date: "2027-01-01" }, SECRET_KEY);
     assert.equal(r.isError, undefined);
     const row = t.raw.prepare("SELECT user_id FROM milestones").get() as { user_id: string };
     assert.equal(row.user_id, "owner");
   });
 
-  test("工具函式", async () => {
+  test("helpers", async () => {
     assert.equal(constantTimeEqual("abc", "abc"), true);
     assert.equal(constantTimeEqual("abc", "abd"), false);
     assert.equal(constantTimeEqual("abc", "abcd"), false);
@@ -111,27 +111,19 @@ describe("驗證", () => {
   });
 });
 
-describe("MCP 工具與 UI 資源", () => {
-  test("tools/list 含所有工具，list_milestones 帶 ui 中繼資料", async () => {
+describe("MCP tools & UI resource", () => {
+  test("tools/list has exactly 4 tools and list_milestones carries ui metadata", async () => {
     const res = await rpc("tools/list", {});
     const body = (await res.json()) as any;
     const tools = body.result.tools as any[];
     const names = tools.map((x) => x.name).sort();
-    assert.deepEqual(names, [
-      "add_milestone_step",
-      "create_milestone",
-      "delete_milestone",
-      "delete_milestone_step",
-      "list_milestones",
-      "toggle_milestone_step",
-      "update_milestone",
-    ]);
+    assert.deepEqual(names, ["create_milestone", "delete_milestone", "list_milestones", "update_milestone"]);
     const list = tools.find((x) => x.name === "list_milestones");
     assert.equal(list._meta.ui.resourceUri, UI_URI);
     assert.equal(list._meta["ui/resourceUri"], UI_URI);
   });
 
-  test("resources/read 回傳自包含的 MCP App HTML", async () => {
+  test("resources/read returns the self-contained MCP App HTML", async () => {
     const res = await rpc("resources/read", { uri: UI_URI });
     const body = (await res.json()) as any;
     const c = body.result.contents[0];
@@ -142,102 +134,113 @@ describe("MCP 工具與 UI 資源", () => {
     assert.match(c.text, /^<!DOCTYPE html>/);
     assert.match(c.text, /ui\/initialize/);
     assert.match(c.text, /ui\/notifications\/size-changed/);
-    assert.match(c.text, /全部倒數/);
+    assert.match(c.text, /All D-Days/);
     assert.doesNotMatch(c.text, /<script[^>]+src=|<link[^>]+href=|https?:\/\/(?!www\.w3)/);
   });
 
-  test("UI 內嵌腳本語法正確", async () => {
+  test("UI inline script parses", async () => {
     const res = await rpc("resources/read", { uri: UI_URI });
     const html = ((await res.json()) as any).result.contents[0].text as string;
     const script = /<script>([\s\S]*)<\/script>/.exec(html)![1]!;
     assert.doesNotThrow(() => new Function(script));
   });
 
-  test("完整流程：新增、列出、釘選、步驟、封存、刪除", async () => {
+  test("full flow: create, list, pin, filter, clear, archive, delete", async () => {
     const created = await call("create_milestone", {
-      title: "HR 駕照直考",
+      title: "Driving test",
       target_date: "2099-08-08",
-      note: "第一次考",
-      category: "證照",
+      note: "First attempt",
+      category: "License",
       pinned: true,
     });
     assert.equal(created.isError, undefined);
     const m = created.structuredContent.milestone;
-    assert.equal(m.mode, "auto");
+    assert.equal(m.mode, undefined);
+    assert.equal(m.steps, undefined);
+    assert.equal(m.progress, undefined);
     assert.equal(m.timezone, "Australia/Brisbane");
     assert.equal(m.pinned, true);
-    assert.equal(m.status.effective_mode, "countdown");
+    assert.equal(m.status.phase, "countdown");
+    assert.match(m.status.dday_label, /^D-\d+$/);
+    assert.ok(m.status.day_delta > 0);
 
-    const up = await call("create_milestone", {
-      title: "來澳洲",
-      target_date: "2025-06-22",
-      mode: "countup",
-      category: "生活",
-    });
-    const upId = up.structuredContent.milestone.id;
-
-    const s1 = await call("add_milestone_step", { milestone_id: m.id, title: "預約考試" });
-    await call("add_milestone_step", { milestone_id: m.id, title: "體檢", due_date: "2099-01-01" });
-    await call("toggle_milestone_step", { step_id: s1.structuredContent.step.id });
+    const past = await call("create_milestone", { title: "Moved to Australia", target_date: "2025-06-22", category: "Life" });
+    const pastId = past.structuredContent.milestone.id;
+    assert.equal(past.structuredContent.milestone.status.phase, "milestone");
+    assert.match(past.structuredContent.milestone.status.dday_label, /^D\+\d+$/);
+    assert.ok(past.structuredContent.milestone.status.day_delta < 0);
 
     let list = await call("list_milestones");
     let sc = list.structuredContent;
     assert.equal(sc.count, 2);
     assert.equal(sc.pinned_id, m.id);
-    assert.deepEqual(sc.categories, ["生活", "證照"]);
+    assert.deepEqual(sc.categories, ["License", "Life"]);
     const first = sc.milestones[0];
     assert.equal(first.id, m.id);
-    assert.deepEqual(first.progress, { done: 1, total: 2, text: "1/2 完成" });
-    assert.equal(first.status.date_text, "2099 年 8 月 8 日（週六）");
+    assert.equal(first.status.date_text, "Sat, Aug 8, 2099");
+    assert.match(first.status.summary, /^D-\d+ · \d+ days to go$/);
     const second = sc.milestones[1];
-    assert.equal(second.status.effective_mode, "countup");
-    assert.match(second.status.summary, /^已過 /);
-    assert.match(list.content[0]!.text, /HR 駕照直考/);
+    assert.match(second.status.summary, /^D\+\d+ · .+ ago$/);
+    assert.match(list.content[0]!.text, /^2 items:/);
+    assert.match(list.content[0]!.text, /Driving test/);
 
-    // 釘選另一個項目 → 原本的自動取消
-    await call("update_milestone", { id: upId, pinned: true });
+    // pinning another item unpins the first
+    await call("update_milestone", { id: pastId, pinned: true });
     list = await call("list_milestones");
     sc = list.structuredContent;
-    assert.equal(sc.pinned_id, upId);
+    assert.equal(sc.pinned_id, pastId);
     assert.equal(sc.milestones.filter((x: any) => x.pinned).length, 1);
 
-    // 分類篩選
-    const filtered = await call("list_milestones", { category: "證照" });
+    // category filter
+    const filtered = await call("list_milestones", { category: "License" });
     assert.deepEqual(filtered.structuredContent.milestones.map((x: any) => x.id), [m.id]);
 
-    // 清除欄位
+    // clearing fields
     const cleared = await call("update_milestone", { id: m.id, note: null, category: "", target_time: "" });
     assert.equal(cleared.structuredContent.milestone.note, null);
     assert.equal(cleared.structuredContent.milestone.category, null);
+    assert.match(cleared.content[0]!.text, /^Updated: /);
 
-    // 封存
+    // moving the date into the past turns it into a milestone
+    const moved = await call("update_milestone", { id: m.id, target_date: "2020-01-01" });
+    assert.equal(moved.structuredContent.milestone.status.phase, "milestone");
+
+    // archive
     await call("update_milestone", { id: m.id, archived: true });
     assert.equal((await call("list_milestones")).structuredContent.count, 1);
     assert.equal((await call("list_milestones", { include_archived: true })).structuredContent.count, 2);
 
-    // 刪除步驟與項目
-    const del = await call("delete_milestone_step", { step_id: s1.structuredContent.step.id });
+    // delete
+    const del = await call("delete_milestone", { id: m.id });
     assert.equal(del.isError, undefined);
-    await call("delete_milestone", { id: m.id });
+    assert.match(del.content[0]!.text, /^Deleted: #/);
     assert.equal((await call("list_milestones", { include_archived: true })).structuredContent.count, 1);
   });
 
-  test("list_milestones 的 description 與 schema 說明 pinned_only", async () => {
+  test("mode is no longer part of the tool input schemas", async () => {
+    const body = (await (await rpc("tools/list", {})).json()) as any;
+    for (const name of ["create_milestone", "update_milestone"]) {
+      const tool = body.result.tools.find((x: any) => x.name === name);
+      assert.equal(tool.inputSchema.properties.mode, undefined, name);
+    }
+  });
+
+  test("list_milestones description and schema document pinned_only", async () => {
     const body = (await (await rpc("tools/list", {})).json()) as any;
     const list = body.result.tools.find((x: any) => x.name === "list_milestones");
     assert.match(list.description, /pinned_only: true/);
-    assert.match(list.description, /主倒數／精簡畫面/);
+    assert.match(list.description, /D-N/);
+    assert.match(list.description, /D\+N/);
+    assert.match(list.description, /compact/);
     assert.equal(list.inputSchema.properties.pinned_only.type, "boolean");
     assert.ok(!(list.inputSchema.required ?? []).includes("pinned_only"));
   });
 
-  test("pinned_only: true（有釘選）只回傳釘選項目", async () => {
-    await call("create_milestone", { title: "來澳洲", target_date: "2025-06-22", mode: "countup", category: "生活" });
-    const pinned = await call("create_milestone", { title: "HR 駕照直考", target_date: "2099-08-08", category: "證照", pinned: true });
+  test("pinned_only: true (with a pin) returns only the pinned item", async () => {
+    await call("create_milestone", { title: "Moved to Australia", target_date: "2025-06-22", category: "Life" });
+    const pinned = await call("create_milestone", { title: "Driving test", target_date: "2099-08-08", category: "License", pinned: true });
     const pinnedId = pinned.structuredContent.milestone.id;
-    await call("add_milestone_step", { milestone_id: pinnedId, title: "預約考試", done: true });
-    await call("add_milestone_step", { milestone_id: pinnedId, title: "體檢" });
-    await call("create_milestone", { title: "其他", target_date: "2099-01-01" });
+    await call("create_milestone", { title: "Other", target_date: "2099-01-01" });
 
     const r = await call("list_milestones", { pinned_only: true });
     assert.equal(r.isError, undefined);
@@ -247,16 +250,15 @@ describe("MCP 工具與 UI 資源", () => {
     assert.equal(sc.total_count, 3);
     assert.equal(sc.pinned_id, pinnedId);
     assert.deepEqual(sc.milestones.map((x: any) => x.id), [pinnedId]);
-    assert.deepEqual(sc.milestones[0].progress, { done: 1, total: 2, text: "1/2 完成" });
-    assert.match(r.content[0]!.text, /目前釘選的主項目/);
-    assert.match(r.content[0]!.text, /HR 駕照直考/);
-    assert.doesNotMatch(r.content[0]!.text, /來澳洲|其他/);
+    assert.match(r.content[0]!.text, /Pinned item/);
+    assert.match(r.content[0]!.text, /Driving test/);
+    assert.doesNotMatch(r.content[0]!.text, /Moved to Australia|Other/);
 
-    // pinned_only 忽略 category 篩選
-    const other = await call("list_milestones", { pinned_only: true, category: "生活" });
+    // pinned_only ignores the category filter
+    const other = await call("list_milestones", { pinned_only: true, category: "Life" });
     assert.deepEqual(other.structuredContent.milestones.map((x: any) => x.id), [pinnedId]);
 
-    // 預設（pinned_only: false）仍回傳完整清單，且不帶 pinned_only
+    // default (pinned_only: false) still returns the full list without pinned_only
     for (const args of [{}, { pinned_only: false }]) {
       const full = await call("list_milestones", args);
       assert.equal(full.structuredContent.count, 3);
@@ -264,15 +266,15 @@ describe("MCP 工具與 UI 資源", () => {
     }
   });
 
-  test("pinned_only: true（無釘選）回傳友善提示，不列出清單", async () => {
+  test("pinned_only: true (no pin) returns a friendly hint, no list", async () => {
     const empty = await call("list_milestones", { pinned_only: true });
     assert.equal(empty.isError, undefined);
     assert.equal(empty.structuredContent.pinned_only, true);
     assert.deepEqual(empty.structuredContent.milestones, []);
-    assert.match(empty.content[0]!.text, /尚未釘選任何項目/);
+    assert.match(empty.content[0]!.text, /No item is pinned yet/);
 
-    await call("create_milestone", { title: "甲", target_date: "2099-01-01" });
-    const p = await call("create_milestone", { title: "乙", target_date: "2099-02-01", pinned: true });
+    await call("create_milestone", { title: "Alpha", target_date: "2099-01-01" });
+    const p = await call("create_milestone", { title: "Beta", target_date: "2099-02-01", pinned: true });
     await call("update_milestone", { id: p.structuredContent.milestone.id, pinned: false });
 
     const r = await call("list_milestones", { pinned_only: true });
@@ -282,61 +284,55 @@ describe("MCP 工具與 UI 資源", () => {
     assert.equal(sc.total_count, 2);
     assert.equal(sc.pinned_id, null);
     assert.deepEqual(sc.milestones, []);
-    assert.match(r.content[0]!.text, /尚未釘選任何項目（共有 2 個項目）/);
-    assert.doesNotMatch(r.content[0]!.text, /甲|乙/);
+    assert.match(r.content[0]!.text, /No item is pinned yet \(2 items in total\)/);
+    assert.doesNotMatch(r.content[0]!.text, /Alpha|Beta/);
 
-    // 其他使用者的釘選不會出現
-    await call("create_milestone", { title: "bob 的", target_date: "2099-01-01", pinned: true }, BOB_KEY);
+    // other users' pins never show up
+    await call("create_milestone", { title: "bob's", target_date: "2099-01-01", pinned: true }, BOB_KEY);
     assert.deepEqual((await call("list_milestones", { pinned_only: true })).structuredContent.milestones, []);
   });
 
-  test("pinned_only 型別錯誤回 isError", async () => {
+  test("wrong pinned_only type returns isError", async () => {
     const r = await call("list_milestones", { pinned_only: "yes" });
     assert.equal(r.isError, true);
-    assert.match(r.content[0]!.text, /pinned_only 需為 true 或 false/);
+    assert.match(r.content[0]!.text, /pinned_only must be true or false/);
   });
 
-  test("UI 支援 pinned_only 精簡模式", async () => {
+  test("UI supports pinned_only compact mode", async () => {
     const res = await rpc("resources/read", { uri: UI_URI });
     const html = ((await res.json()) as any).result.contents[0].text as string;
     assert.match(html, /pinned_only/);
-    assert.match(html, /展開全部/);
-    assert.match(html, /查看全部/);
-    assert.match(html, /尚未釘選任何項目/);
+    assert.match(html, /Show all/);
+    assert.match(html, /View all/);
+    assert.match(html, /No pinned item yet/);
   });
 
-  test("其他使用者的項目回 isError（找不到）", async () => {
-    const created = await call("create_milestone", { title: "alice 的", target_date: "2099-01-01" });
+  test("other users' items return isError (not found)", async () => {
+    const created = await call("create_milestone", { title: "alice's", target_date: "2099-01-01" });
     const id = created.structuredContent.milestone.id;
-    const step = await call("add_milestone_step", { milestone_id: id, title: "s" });
-    const stepId = step.structuredContent.step.id;
 
     for (const [name, args] of [
       ["update_milestone", { id, title: "hack" }],
       ["delete_milestone", { id }],
-      ["add_milestone_step", { milestone_id: id, title: "x" }],
-      ["toggle_milestone_step", { step_id: stepId }],
-      ["delete_milestone_step", { step_id: stepId }],
     ] as const) {
       const r = await call(name, args, BOB_KEY);
       assert.equal(r.isError, true, name);
-      assert.match(r.content[0]!.text, /找不到/);
+      assert.match(r.content[0]!.text, /not found/);
     }
     assert.equal((await call("list_milestones", {}, BOB_KEY)).structuredContent.count, 0);
   });
 
-  test("輸入驗證錯誤回 isError 並附清楚訊息", async () => {
+  test("validation errors return isError with a clear message", async () => {
     const cases: [string, Record<string, unknown>, RegExp][] = [
       ["create_milestone", { title: "x", target_date: "2027-02-30" }, /YYYY-MM-DD/],
       ["create_milestone", { title: "x", target_date: "2027/08/08" }, /YYYY-MM-DD/],
-      ["create_milestone", { title: "   ", target_date: "2027-08-08" }, /標題不可為空白/],
+      ["create_milestone", { title: "   ", target_date: "2027-08-08" }, /title must not be blank/],
       ["create_milestone", { title: "x", target_date: "2027-08-08", target_time: "25:00" }, /HH:MM/],
-      ["create_milestone", { title: "x", target_date: "2027-08-08", mode: "forever" }, /countdown/],
       ["create_milestone", { title: "x", target_date: "2027-08-08", timezone: "Mars/Base" }, /IANA/],
-      ["update_milestone", { id: -1 }, /id需為正整數/],
-      ["update_milestone", { id: 1, pinned: true, archived: true }, /無法同時釘選並封存/],
-      ["add_milestone_step", { milestone_id: 1, title: "" }, /標題不可為空白/],
-      ["toggle_milestone_step", { step_id: "abc" }, /step_id需為正整數/],
+      ["update_milestone", { id: -1 }, /id must be a positive integer/],
+      ["update_milestone", { id: 1, pinned: true, archived: true }, /cannot be pinned and archived at the same time/],
+      ["update_milestone", { id: "abc" }, /id must be a positive integer/],
+      ["delete_milestone", { id: 0 }, /id must be a positive integer/],
     ];
     for (const [name, args, re] of cases) {
       const r = await call(name, args);
@@ -345,8 +341,8 @@ describe("MCP 工具與 UI 資源", () => {
     }
   });
 
-  test("自訂時區", async () => {
-    const r = await call("create_milestone", { title: "台北", target_date: "2099-01-01", timezone: "Asia/Taipei" });
+  test("custom time zone", async () => {
+    const r = await call("create_milestone", { title: "Taipei", target_date: "2099-01-01", timezone: "Asia/Taipei" });
     assert.equal(r.structuredContent.milestone.timezone, "Asia/Taipei");
     assert.equal(r.structuredContent.milestone.status.target_iso, "2098-12-31T16:00:00.000Z");
   });

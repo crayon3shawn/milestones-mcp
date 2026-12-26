@@ -1,15 +1,22 @@
 /**
- * 日期與時間計算：倒數（countdown）、正數累計（countup）、自動（auto）。
+ * Date math for the single-layer D-Day model.
  *
- * - 日期以 YYYY-MM-DD 儲存，可選 HH:MM；未指定時間視為當天 00:00。
- * - 時間點一律在指定的 IANA 時區解讀（預設 Australia/Brisbane，UTC+10，無日光節約）。
- * - 「X 年 Y 個月」採日曆月計算，月底會夾到該月最後一天（例如 1/31 + 1 個月 = 2/28 或 2/29）。
+ * Every item is a date node. Relative to "today" in the item's own time zone:
+ *   - future date  -> Countdown, labelled `D-N`
+ *   - today        -> `D-Day`
+ *   - past date    -> Milestone, labelled `D+N`
+ *
+ * `day_delta` is the signed CALENDAR-DATE difference `target_date - today`
+ * (positive = future, 0 = today, negative = past), computed from local dates,
+ * never from `floor(ms / 86400000)`. The interactive card (src/ui.ts) mirrors
+ * this exact algorithm; keep the two in sync.
+ *
+ * - Dates are stored as YYYY-MM-DD with an optional HH:MM (defaults to 00:00).
+ * - Instants are interpreted in the item's IANA time zone (default Australia/Brisbane).
+ * - "X years Y months" uses calendar months, clamping month-ends (Jan 31 + 1 month = Feb 28/29).
  */
 
 export const DEFAULT_TIMEZONE = "Australia/Brisbane";
-
-export type Mode = "countdown" | "countup" | "auto";
-export const MODES: readonly Mode[] = ["countdown", "countup", "auto"];
 
 export interface DateParts {
   year: number;
@@ -38,7 +45,7 @@ export function daysInMonth(year: number, month: number): number {
   return [31, isLeapYear(year) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]!;
 }
 
-/** 解析並驗證 YYYY-MM-DD（會擋下 2027-02-30 這類不存在的日期）。 */
+/** Parse and validate YYYY-MM-DD (rejects non-existent dates such as 2027-02-30). */
 export function parseDate(value: string): DateParts | null {
   const m = DATE_RE.exec(value);
   if (!m) return null;
@@ -49,7 +56,7 @@ export function parseDate(value: string): DateParts | null {
   return { year, month, day };
 }
 
-/** 解析並驗證 HH:MM（24 小時制）。 */
+/** Parse and validate HH:MM (24-hour clock). */
 export function parseTime(value: string): { hour: number; minute: number } | null {
   const m = TIME_RE.exec(value);
   if (!m) return null;
@@ -86,7 +93,7 @@ function formatterFor(tz: string): Intl.DateTimeFormat {
   return f;
 }
 
-/** 某個 UTC 時間點在指定時區的牆上時間。 */
+/** Wall-clock time of a UTC instant in the given time zone. */
 export function epochToZoned(epochMs: number, tz: string): LocalDateTime {
   const parts = formatterFor(tz).formatToParts(new Date(epochMs));
   const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? "0");
@@ -100,7 +107,7 @@ export function epochToZoned(epochMs: number, tz: string): LocalDateTime {
   };
 }
 
-/** 把牆上時間當成 UTC 換算成毫秒（只用來做差值，不代表真實時間點）。 */
+/** Wall-clock time treated as UTC, in ms (only meaningful for differences). */
 export function naiveMs(t: LocalDateTime): number {
   const d = new Date(0);
   d.setUTCFullYear(t.year, t.month - 1, t.day);
@@ -108,13 +115,13 @@ export function naiveMs(t: LocalDateTime): number {
   return d.getTime();
 }
 
-/** 指定時區在某個時間點相對 UTC 的位移（毫秒），例如 Brisbane 為 +36_000_000。 */
+/** UTC offset of a time zone at an instant, in ms (Brisbane = +36_000_000). */
 export function timeZoneOffsetMs(epochMs: number, tz: string): number {
   const floored = Math.floor(epochMs / 1000) * 1000;
   return naiveMs(epochToZoned(floored, tz)) - floored;
 }
 
-/** 指定時區的牆上時間換算成 UTC 時間點（處理日光節約的兩段式修正）。 */
+/** Convert a wall-clock time in a zone to a UTC instant (two-pass DST correction). */
 export function zonedToEpoch(t: LocalDateTime, tz: string): number {
   const guess = naiveMs(t);
   const off1 = timeZoneOffsetMs(guess, tz);
@@ -124,7 +131,7 @@ export function zonedToEpoch(t: LocalDateTime, tz: string): number {
   return epoch;
 }
 
-/** 加上 n 個日曆月，日期超出該月天數時夾到月底。 */
+/** Add n calendar months, clamping the day to the end of the month. */
 export function addMonthsClamped<T extends DateParts>(start: T, months: number): T {
   const index = start.year * 12 + (start.month - 1) + months;
   const year = Math.floor(index / 12);
@@ -143,8 +150,8 @@ export interface CalendarDiff {
 }
 
 /**
- * 兩個牆上時間之間的日曆差（end >= start）。
- * 先算完整的日曆月數（月底夾到月末），剩下的再換算成天、時、分、秒。
+ * Calendar difference between two wall-clock times (end >= start).
+ * Whole calendar months first (month-end clamped), the remainder as d/h/m/s.
  */
 export function calendarDiff(start: LocalDateTime, end: LocalDateTime): CalendarDiff {
   const endMs = naiveMs(end);
@@ -174,16 +181,21 @@ export function calendarDiff(start: LocalDateTime, end: LocalDateTime): Calendar
   };
 }
 
-/** 「1 年 6 個月 · 3 天」；為 0 的年／月省略，天數一定顯示。 */
+function plural(n: number, unit: string): string {
+  return `${n} ${unit}${n === 1 ? "" : "s"}`;
+}
+
+/** "1 year 6 months · 3 days"; zero years/months are omitted, days are always shown. */
 export function formatYearsMonthsDays(d: Pick<CalendarDiff, "years" | "months" | "days">): string {
   const head: string[] = [];
-  if (d.years > 0) head.push(`${d.years} 年`);
-  if (d.months > 0) head.push(`${d.months} 個月`);
-  const dayPart = `${d.days} 天`;
+  if (d.years > 0) head.push(plural(d.years, "year"));
+  if (d.months > 0) head.push(plural(d.months, "month"));
+  const dayPart = plural(d.days, "day");
   return head.length ? `${head.join(" ")} · ${dayPart}` : dayPart;
 }
 
-const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export function weekdayOf(date: DateParts): string {
   const d = new Date(0);
@@ -191,16 +203,41 @@ export function weekdayOf(date: DateParts): string {
   return WEEKDAYS[d.getUTCDay()]!;
 }
 
-/** 「2027 年 8 月 8 日（週日）」，有時間時加上「 09:30」。 */
-export function formatDateZh(targetDate: string, targetTime?: string | null): string {
+/** "Sun, Aug 8, 2027", plus " 09:30" when a time is set. */
+export function formatDate(targetDate: string, targetTime?: string | null): string {
   const p = parseDate(targetDate);
   if (!p) return targetDate;
-  const base = `${p.year} 年 ${p.month} 月 ${p.day} 日（週${weekdayOf(p)}）`;
+  const base = `${weekdayOf(p)}, ${MONTHS[p.month - 1]} ${p.day}, ${p.year}`;
   return targetTime ? `${base} ${targetTime}` : base;
 }
 
 function pad2(n: number): string {
   return String(n).padStart(2, "0");
+}
+
+/** Midnight of a calendar date as a naive UTC ms value (for whole-day differences). */
+function dateOnlyMs(d: DateParts): number {
+  return naiveMs({ year: d.year, month: d.month, day: d.day, hour: 0, minute: 0, second: 0 });
+}
+
+/**
+ * Signed calendar-date difference `target - today` in days.
+ * Positive = future, 0 = same calendar date, negative = past.
+ */
+export function calendarDayDelta(target: DateParts, today: DateParts): number {
+  return Math.round((dateOnlyMs(target) - dateOnlyMs(today)) / DAY_MS);
+}
+
+/** `D-78`, `D-Day`, `D+12`. */
+export function ddayLabel(dayDelta: number): string {
+  if (dayDelta === 0) return "D-Day";
+  return dayDelta > 0 ? `D-${dayDelta}` : `D+${-dayDelta}`;
+}
+
+export type Phase = "countdown" | "today" | "milestone";
+
+export function phaseOf(dayDelta: number): Phase {
+  return dayDelta > 0 ? "countdown" : dayDelta === 0 ? "today" : "milestone";
 }
 
 export interface Remaining {
@@ -209,31 +246,40 @@ export interface Remaining {
   hours: number;
   minutes: number;
   seconds: number;
-  /** 「14 小時 38 分 11 秒」 */
+  /** "14h 38m 11s" */
   hms_text: string;
-  /** 「14:38:11」 */
+  /** "14:38:11" */
   clock: string;
 }
 
-export interface Elapsed extends CalendarDiff {
-  total_ms: number;
+export interface Elapsed {
+  years: number;
+  months: number;
+  days: number;
+  /** Whole calendar days since the target date (equals -day_delta). */
   total_days: number;
-  /** 「1 年 6 個月 · 3 天」 */
+  /** "1 year 6 months · 3 days" */
   ymd_text: string;
 }
 
 export interface MilestoneStatus {
-  /** 實際顯示的模式（auto 會依日期轉成 countdown 或 countup） */
-  effective_mode: "countdown" | "countup";
-  /** countdown 模式且已過目標時間 */
-  expired: boolean;
+  /** countdown (future date), today (D-Day) or milestone (past date) */
+  phase: Phase;
+  /** Signed calendar-date difference target_date - today (item's time zone). */
+  day_delta: number;
+  /** `D-N`, `D-Day` or `D+N` */
+  dday_label: string;
+  /** Today's date (YYYY-MM-DD) in the item's time zone, used for day_delta. */
+  today: string;
   target_epoch_ms: number;
   target_iso: string;
-  /** 已格式化的日期，例如「2027 年 8 月 8 日（週日）」 */
+  /** Formatted date, e.g. "Sun, Aug 8, 2027" */
   date_text: string;
+  /** Time left until the target instant (countdown only). */
   remaining: Remaining | null;
+  /** Calendar time since the target date (milestone only). */
   elapsed: Elapsed | null;
-  /** 一行摘要，例如「還有 590 天 14 小時 38 分 11 秒」或「已過 1 年 6 個月 · 3 天」 */
+  /** One-line summary, e.g. "D-78 · 78 days to go" or "D+12 · 12 days ago" */
   summary: string;
 }
 
@@ -252,61 +298,55 @@ export function splitDuration(totalMs: number): Remaining {
     hours,
     minutes,
     seconds,
-    hms_text: `${pad2(hours)} 小時 ${pad2(minutes)} 分 ${pad2(seconds)} 秒`,
+    hms_text: `${pad2(hours)}h ${pad2(minutes)}m ${pad2(seconds)}s`,
     clock: `${pad2(hours)}:${pad2(minutes)}:${pad2(seconds)}`,
   };
 }
 
-/** 目標日期時間（在其時區）對應的 UTC 時間點。 */
+/** UTC instant of the target date/time in its time zone. */
 export function targetEpoch(targetDate: string, targetTime: string | null | undefined, tz: string): number {
   const d = parseDate(targetDate);
-  if (!d) throw new Error(`日期格式錯誤：${targetDate}（需要 YYYY-MM-DD）`);
+  if (!d) throw new Error(`Invalid date: ${targetDate} (expected YYYY-MM-DD)`);
   const t = targetTime ? parseTime(targetTime) : { hour: 0, minute: 0 };
-  if (!t) throw new Error(`時間格式錯誤：${targetTime}（需要 HH:MM）`);
+  if (!t) throw new Error(`Invalid time: ${targetTime} (expected HH:MM)`);
   return zonedToEpoch({ ...d, hour: t.hour, minute: t.minute, second: 0 }, tz);
 }
 
 export interface StatusInput {
   target_date: string;
   target_time?: string | null;
-  mode: Mode;
   timezone?: string | null;
 }
 
 export function computeStatus(item: StatusInput, nowMs: number): MilestoneStatus {
   const tz = item.timezone && isValidTimeZone(item.timezone) ? item.timezone : DEFAULT_TIMEZONE;
   const target = targetEpoch(item.target_date, item.target_time, tz);
-  const isFuture = target > nowMs;
-  const effective: "countdown" | "countup" =
-    item.mode === "countdown" ? "countdown" : item.mode === "countup" ? "countup" : isFuture ? "countdown" : "countup";
-  const date_text = formatDateZh(item.target_date, item.target_time);
-  const base = { target_epoch_ms: target, target_iso: new Date(target).toISOString(), date_text };
-
-  if (effective === "countdown") {
-    const remaining = splitDuration(target - nowMs);
-    const expired = !isFuture;
-    let summary: string;
-    if (expired) {
-      const ago = Math.floor((nowMs - target) / DAY_MS);
-      summary = ago > 0 ? `已到期（${ago} 天前）` : "已到期（今天）";
-    } else {
-      summary = `還有 ${remaining.days} 天 ${remaining.hms_text}`;
-    }
-    return { ...base, effective_mode: "countdown", expired, remaining, elapsed: null, summary };
-  }
-
-  // countup：目標在未來時，已過時間為 0
-  const elapsedMs = Math.max(0, nowMs - target);
-  const startLocal = epochToZoned(target, tz);
-  const nowLocal = epochToZoned(Math.max(nowMs, target), tz);
-  const diff = calendarDiff(startLocal, nowLocal);
-  const ymd_text = formatYearsMonthsDays(diff);
-  const elapsed: Elapsed = {
-    ...diff,
-    total_ms: elapsedMs,
-    total_days: Math.floor(elapsedMs / DAY_MS),
-    ymd_text,
+  const targetDate = parseDate(item.target_date)!;
+  const nowLocal = epochToZoned(nowMs, tz);
+  const day_delta = calendarDayDelta(targetDate, nowLocal);
+  const phase = phaseOf(day_delta);
+  const dday_label = ddayLabel(day_delta);
+  const date_text = formatDate(item.target_date, item.target_time);
+  const base = {
+    phase,
+    day_delta,
+    dday_label,
+    today: `${nowLocal.year}-${pad2(nowLocal.month)}-${pad2(nowLocal.day)}`,
+    target_epoch_ms: target,
+    target_iso: new Date(target).toISOString(),
+    date_text,
   };
-  const summary = isFuture ? `尚未開始（${date_text}）` : `已過 ${ymd_text}`;
-  return { ...base, effective_mode: "countup", expired: false, remaining: null, elapsed, summary };
+
+  if (phase === "countdown") {
+    const remaining = splitDuration(target - nowMs);
+    return { ...base, remaining, elapsed: null, summary: `${dday_label} · ${plural(day_delta, "day")} to go` };
+  }
+  if (phase === "today") {
+    return { ...base, remaining: null, elapsed: null, summary: `${dday_label} · today` };
+  }
+  const zero = { hour: 0, minute: 0, second: 0 };
+  const diff = calendarDiff({ ...targetDate, ...zero }, { year: nowLocal.year, month: nowLocal.month, day: nowLocal.day, ...zero });
+  const ymd_text = formatYearsMonthsDays(diff);
+  const elapsed: Elapsed = { years: diff.years, months: diff.months, days: diff.days, total_days: -day_delta, ymd_text };
+  return { ...base, remaining: null, elapsed, summary: `${dday_label} · ${ymd_text} ago` };
 }

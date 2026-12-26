@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "倒數、正數累計與里程碑清單的 MCP App（Cloudflare Workers + D1）",
+  "description": "D-Day countdown & milestone MCP App: future dates count down (D-N), past dates become milestones (D+N). Cloudflare Workers + D1.",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",

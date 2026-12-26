@@ -1,22 +1,19 @@
 # Milestones MCP App
 
-[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](https://github.com/the-shop/mitnc/blob/v1.1/LICENSE) [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020.svg?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/) [![Tests: 67 passing](https://img.shields.io/badge/Tests-67%20passing-brightgreen.svg)](#tests)
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](https://github.com/the-shop/mitnc/blob/v1.1/LICENSE) [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020.svg?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/) [![Tests: 74 passing](https://img.shields.io/badge/Tests-74%20passing-brightgreen.svg)](#tests)
 
-A remote **MCP server + interactive MCP App** for tracking countdowns, count-ups and milestone checklists, running on **Cloudflare Workers + D1**.
+A remote **MCP server + interactive MCP App** for tracking **D-Day** dates, running on **Cloudflare Workers + D1**.
 
-Ask your AI assistant *"how many days until my exam?"* and it renders a live card: a giant day counter with a ticking `HH:MM:SS` clock, plus a list of every milestone with checkable sub-steps.
-
-> **繁體中文摘要：** 這是一個架在 Cloudflare Workers + D1 上的 MCP App，可管理倒數（countdown）、正數累計（countup）與里程碑子步驟，並在支援 MCP Apps 的客戶端中顯示互動卡片。介面文字與工具錯誤訊息目前為繁體中文。
+Every item is a single date node: future dates are **countdowns** (`D-78`), today is **`D-Day`**, and once the date passes the item automatically becomes a **milestone** (`D+12`). Ask your AI assistant *"how many days until my exam?"* and it renders a live English card with a giant `D-N` label, a ticking remaining-time clock, and a list of all your D-Days.
 
 ![Milestones MCP Demo](docs/demo.png)
 
 ## Features
 
-- **Countdown** – time remaining until a future date (days + live `HH:MM:SS`).
-- **Count-up** – time elapsed since a past date, in calendar years / months / days.
-- **Auto mode** – counts down, then switches to count-up once the date passes.
+- **D-Day model** – one uniform item type: `D-N` before the date, `D-Day` on the day, `D+N` after (no modes to choose).
+- **Calendar-accurate** – the day count is the calendar-date difference in the item's own time zone, not `floor(ms / 86400000)`.
+- **Live card** – countdowns tick (`5d 14:38:11 left`); milestones show elapsed calendar time (`1 year 6 months · 3 days ago`).
 - **Pinned item** – one per user, shown as the hero of the card.
-- **Milestone steps** – sub-tasks per item with `2/4 done` progress, toggleable from the card.
 - **Categories & archive** – group items; archived items are hidden by default.
 - **Compact mode** – `pinned_only: true` returns just the pinned hero card.
 - **Time-zone aware** – IANA time zones per item (default `Australia/Brisbane`, configurable).
@@ -41,8 +38,8 @@ src/
   auth.ts     API key verification (SHA-256, constant-time, secret fallback)
   server.ts   MCP tools, zod validation, ui:// resource
   db.ts       D1 data access (user isolation, transactional pinning)
-  time.ts     Countdown / count-up / calendar-month math (IANA time zones)
-  ui.ts       Interactive card HTML
+  time.ts     D-Day / calendar-date math (IANA time zones)
+  ui.ts       Interactive card HTML (English; live status mirrors time.ts)
 migrations/   D1 schema
 scripts/      create-api-key.mjs
 test/         Unit + end-to-end tests (node:test, node:sqlite as a D1 stand-in)
@@ -52,15 +49,21 @@ test/         Unit + end-to-end tests (node:test, node:sqlite as a D1 stand-in)
 
 | Tool | Description | Key params |
 | --- | --- | --- |
-| `list_milestones` | List items as an interactive card + `structuredContent` (computed mode, remaining/elapsed time, steps, progress) | `include_archived?`, `category?`, `pinned_only?` (default `false`) |
-| `create_milestone` | Create an item | `title`, `target_date` (`YYYY-MM-DD`), `target_time?` (`HH:MM`), `mode?` (`auto`\|`countdown`\|`countup`), `timezone?`, `note?`, `category?`, `pinned?` |
+| `list_milestones` | List items as an interactive card + `structuredContent` (`phase`, `day_delta`, `dday_label`, remaining/elapsed time) | `include_archived?`, `category?`, `pinned_only?` (default `false`) |
+| `create_milestone` | Create a D-Day item | `title`, `target_date` (`YYYY-MM-DD`), `target_time?` (`HH:MM`), `timezone?`, `note?`, `category?`, `pinned?` |
 | `update_milestone` | Update fields, pin/unpin, archive/unarchive (`null` clears optional fields) | `id`, any field, `pinned?`, `archived?` |
-| `delete_milestone` | Delete an item and its steps | `id` |
-| `add_milestone_step` | Add a sub-step | `milestone_id`, `title`, `due_date?`, `sort_order?`, `done?` |
-| `toggle_milestone_step` | Toggle (or set) a step's done state | `step_id`, `done?` |
-| `delete_milestone_step` | Delete a step | `step_id` |
+| `delete_milestone` | Permanently delete an item | `id` |
 
-**`pinned_only` compact mode:** returns only the pinned, non-archived item (`count` 0 or 1) plus `pinned_only: true` and `total_count`; `include_archived`/`category` are ignored. The card shows just the hero counter with an "expand all" button.
+Each item's `status` contains:
+
+| Field | Meaning |
+| --- | --- |
+| `day_delta` | Signed calendar-date difference `target_date − today` in the item's time zone: **positive = future**, `0` = today, **negative = past** |
+| `dday_label` | `D-78`, `D-Day` or `D+12` |
+| `phase` | `countdown` (future), `today`, or `milestone` (past) |
+| `remaining` / `elapsed` | Live time left until the target instant (countdowns) / calendar years-months-days since the date (milestones) |
+
+**`pinned_only` compact mode:** returns only the pinned, non-archived item (`count` 0 or 1) plus `pinned_only: true` and `total_count`; `include_archived`/`category` are ignored. The card shows just the hero counter with a "Show all" button.
 
 Pinning is enforced by a D1 batch transaction and a partial unique index on `(user_id) WHERE pinned = 1`.
 
@@ -91,16 +94,25 @@ curl http://localhost:8787/mcp \
 
 1. `npx wrangler login`
 2. `npx wrangler d1 create milestones-mcp` and put the returned `database_id` in `wrangler.toml` (see `wrangler.example.toml` for a clean template).
-3. `npm run db:migrate:remote`
+3. `npm run db:migrate:remote` *(fresh install; see "Upgrading" below for existing databases)*
 4. `npm run key:new -- owner my-laptop --remote` and run the printed `wrangler d1 execute ... --remote` command. The raw key (`msk_...`) is shown **once**.
 5. *(Optional)* `npx wrangler secret put API_KEY` for single-user mode.
 6. `npm run deploy`
 7. Add a remote MCP server in your client: `https://milestones-mcp.<subdomain>.workers.dev/mcp` with header `Authorization: Bearer <key>`.
 
+### Upgrading from the steps version (migration `0002_drop_steps.sql`)
+
+The steps/checklist feature has been removed and `0002_drop_steps.sql` drops the `milestone_steps` table. Order matters:
+
+1. **Deploy the Worker first** (`npm run deploy`) so no running code reads `milestone_steps` anymore.
+2. **Then** apply the migration: `npm run db:migrate:remote`.
+
+The `milestones` table is not rebuilt; its legacy `mode` column is kept but ignored.
+
 ### Tests
 
 ```bash
-npm test             # node:test against real migrations on node:sqlite
+npm test             # node:test against real migrations on node:sqlite (also runs in GitHub Actions CI)
 npm run typecheck
 npm run deploy:dry   # bundle only, no upload
 ```
@@ -108,8 +120,9 @@ npm run deploy:dry   # bundle only, no upload
 ## Date & time rules
 
 - Dates stored as `YYYY-MM-DD`, optional `HH:MM` (defaults to 00:00) in the item's time zone.
+- `day_delta` compares **calendar dates** in the item's time zone, so the label flips exactly at local midnight and DST days count as one day.
 - "X years Y months" uses **calendar months**, clamping month-ends (Jan 31 + 1 month = Feb 28/29).
-- `countdown` items show "expired" after the target; `auto` items flip to count-up.
+- The card's live calculation (`src/ui.ts`) mirrors `src/time.ts`; a parity test (`test/ui.test.ts`) keeps them in sync.
 
 ## License
 
