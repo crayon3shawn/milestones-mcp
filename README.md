@@ -1,13 +1,14 @@
 # Milestones MCP App
 
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](https://github.com/the-shop/mitnc/blob/v1.1/LICENSE) [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020.svg?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/) [![Tests: 67 passing](https://img.shields.io/badge/Tests-67%20passing-brightgreen.svg)](#tests)
+
 A remote **MCP server + interactive MCP App** for tracking countdowns, count-ups and milestone checklists, running on **Cloudflare Workers + D1**.
 
 Ask your AI assistant *"how many days until my exam?"* and it renders a live card: a giant day counter with a ticking `HH:MM:SS` clock, plus a list of every milestone with checkable sub-steps.
 
 > **繁體中文摘要：** 這是一個架在 Cloudflare Workers + D1 上的 MCP App，可管理倒數（countdown）、正數累計（countup）與里程碑子步驟，並在支援 MCP Apps 的客戶端中顯示互動卡片。介面文字與工具錯誤訊息目前為繁體中文。
 
-![Interactive card UI](docs/demo.png)
-<!-- Screenshot placeholder: add docs/demo.png -->
+![Milestones MCP Demo](docs/demo.png)
 
 ## Features
 
@@ -109,3 +110,8 @@ npm run deploy:dry   # bundle only, no upload
 - Dates stored as `YYYY-MM-DD`, optional `HH:MM` (defaults to 00:00) in the item's time zone.
 - "X years Y months" uses **calendar months**, clamping month-ends (Jan 31 + 1 month = Feb 28/29).
 - `countdown` items show "expired" after the target; `auto` items flip to count-up.
+
+## License
+
+Licensed under [MITNC-1.1 (MIT + No Capture)](LICENSE), a source-available license
+(not OSI-approved open source). See the [official MITNC-1.1 text](https://github.com/the-shop/mitnc/blob/v1.1/LICENSE).
