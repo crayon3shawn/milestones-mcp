@@ -6,7 +6,7 @@ import {
   computeStatus,
   daysInMonth,
   epochToZoned,
-  formatDateZh,
+  formatDate,
   formatYearsMonthsDays,
   isValidTimeZone,
   parseDate,
@@ -133,16 +133,16 @@ describe("日曆月計算", () => {
   });
 
   test("「X 年 Y 個月 · Z 天」格式", () => {
-    assert.equal(formatYearsMonthsDays({ years: 1, months: 6, days: 3 }), "1 年 6 個月 · 3 天");
-    assert.equal(formatYearsMonthsDays({ years: 0, months: 6, days: 3 }), "6 個月 · 3 天");
-    assert.equal(formatYearsMonthsDays({ years: 2, months: 0, days: 0 }), "2 年 · 0 天");
-    assert.equal(formatYearsMonthsDays({ years: 0, months: 0, days: 12 }), "12 天");
-    assert.equal(formatYearsMonthsDays({ years: 0, months: 0, days: 0 }), "0 天");
+    assert.equal(formatYearsMonthsDays({ years: 1, months: 6, days: 3 }), "1 year 6 months · 3 days");
+    assert.equal(formatYearsMonthsDays({ years: 0, months: 6, days: 3 }), "6 months · 3 days");
+    assert.equal(formatYearsMonthsDays({ years: 2, months: 0, days: 0 }), "2 years · 0 days");
+    assert.equal(formatYearsMonthsDays({ years: 0, months: 0, days: 12 }), "12 days");
+    assert.equal(formatYearsMonthsDays({ years: 0, months: 0, days: 0 }), "0 days");
   });
 
   test("日期含星期", () => {
-    assert.equal(formatDateZh("2027-08-08"), "2027 年 8 月 8 日（週日）");
-    assert.equal(formatDateZh("2024-02-29", "09:30"), "2024 年 2 月 29 日（週四） 09:30");
+    assert.equal(formatDate("2027-08-08"), "Sun, Aug 8, 2027");
+    assert.equal(formatDate("2024-02-29", "09:30"), "Thu, Feb 29, 2024 09:30");
   });
 });
 
@@ -156,9 +156,9 @@ describe("computeStatus", () => {
     assert.equal(s.effective_mode, "countdown");
     assert.equal(s.expired, false);
     assert.equal(s.remaining!.days, 5);
-    assert.equal(s.remaining!.hms_text, "14 小時 38 分 11 秒");
+    assert.equal(s.remaining!.hms_text, "14h 38m 11s");
     assert.equal(s.remaining!.clock, "14:38:11");
-    assert.equal(s.summary, "還有 5 天 14 小時 38 分 11 秒");
+    assert.equal(s.summary, "5 days 14h 38m 11s left");
     assert.equal(s.elapsed, null);
   });
 
@@ -166,7 +166,7 @@ describe("computeStatus", () => {
     const s = computeStatus({ target_date: "2026-12-20", mode: "countdown", timezone: BNE }, now);
     assert.equal(s.expired, true);
     assert.equal(s.remaining!.total_ms, 0);
-    assert.equal(s.summary, "已到期（5 天前）");
+    assert.equal(s.summary, "Expired (5 days ago)");
   });
 
   test("countup：已過 X 年 Y 個月 · Z 天", () => {
@@ -175,8 +175,8 @@ describe("computeStatus", () => {
     assert.equal(s.elapsed!.years, 1);
     assert.equal(s.elapsed!.months, 6);
     assert.equal(s.elapsed!.days, 3);
-    assert.equal(s.elapsed!.ymd_text, "1 年 6 個月 · 3 天");
-    assert.equal(s.summary, "已過 1 年 6 個月 · 3 天");
+    assert.equal(s.elapsed!.ymd_text, "1 year 6 months · 3 days");
+    assert.equal(s.summary, "1 year 6 months · 3 days since");
     assert.equal(s.elapsed!.total_days, 551);
   });
 
@@ -184,13 +184,13 @@ describe("computeStatus", () => {
     // UTC 仍是 12/24，但 Brisbane 已是 12/25：從 12/24 起算應已過 1 天
     const s = computeStatus({ target_date: "2026-12-24", mode: "countup", timezone: BNE }, now);
     assert.equal(s.elapsed!.days, 1);
-    assert.equal(s.elapsed!.ymd_text, "1 天");
+    assert.equal(s.elapsed!.ymd_text, "1 day");
   });
 
   test("countup 目標在未來時為 0 並標示尚未開始", () => {
     const s = computeStatus({ target_date: "2027-01-01", mode: "countup", timezone: BNE }, now);
     assert.equal(s.elapsed!.total_ms, 0);
-    assert.match(s.summary, /^尚未開始/);
+    assert.match(s.summary, /^Not started yet/);
   });
 
   test("auto：未來顯示倒數，到期後轉為正數累計", () => {
@@ -207,14 +207,14 @@ describe("computeStatus", () => {
     assert.equal(exact.effective_mode, "countup");
   });
 
-  test("無效時區退回預設 Australia/Brisbane", () => {
+  test("無效時區退回預設 UTC", () => {
     const s = computeStatus({ target_date: "2027-08-08", mode: "countdown", timezone: "Bad/Zone" }, now);
-    assert.equal(s.target_epoch_ms, Date.UTC(2027, 7, 7, 14));
+    assert.equal(s.target_epoch_ms, Date.UTC(2027, 7, 8, 0));
   });
 
   test("其他時區（Asia/Taipei UTC+8）", () => {
     const s = computeStatus({ target_date: "2027-08-08", mode: "countdown", timezone: "Asia/Taipei" }, now);
     assert.equal(s.target_epoch_ms, Date.UTC(2027, 7, 7, 16));
-    assert.equal(s.date_text, "2027 年 8 月 8 日（週日）");
+    assert.equal(s.date_text, "Sun, Aug 8, 2027");
   });
 });

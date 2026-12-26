@@ -1,7 +1,7 @@
 /**
  * D1 資料存取層。所有查詢都以已驗證的 user_id 隔離，SQL 一律使用 bind 參數。
  */
-import type { Mode } from "./time.ts";
+import { ValidationError, type Mode } from "./time.ts";
 
 export interface MilestoneRow {
   id: number;
@@ -33,6 +33,8 @@ export interface StepRow {
 export interface MilestoneWithSteps extends MilestoneRow {
   steps: StepRow[];
 }
+
+export { ValidationError };
 
 export class NotFoundError extends Error {
   constructor(message: string) {
@@ -90,7 +92,7 @@ export async function getMilestone(db: D1Database, userId: string, id: number): 
 
 async function requireMilestone(db: D1Database, userId: string, id: number): Promise<MilestoneWithSteps> {
   const m = await getMilestone(db, userId, id);
-  if (!m) throw new NotFoundError(`找不到項目 #${id}`);
+  if (!m) throw new NotFoundError(`Milestone #${id} not found`);
   return m;
 }
 
@@ -181,7 +183,7 @@ export async function createMilestone(
       ts,
     )
     .first<{ id: number }>();
-  if (!inserted) throw new Error("新增項目失敗");
+  if (!inserted) throw new Error("insert into milestones returned no row");
   if (input.pinned) await setPinned(db, userId, inserted.id, true);
   return requireMilestone(db, userId, inserted.id);
 }
@@ -243,7 +245,7 @@ export async function updateMilestone(
     );
   }
   if (patch.pinned === true) {
-    if (patch.archived === true) throw new Error("無法同時釘選並封存同一個項目");
+    if (patch.archived === true) throw new ValidationError("An item cannot be pinned and archived at the same time");
     statements.push(unpinOthersStmt(db, userId, id, ts));
     statements.push(
       db
@@ -300,7 +302,7 @@ export async function addStep(
     )
     .bind(milestoneId, input.title, input.done ? 1 : 0, input.due_date ?? null, sortOrder, ts, ts, milestoneId, userId)
     .first<StepRow>();
-  if (!row) throw new NotFoundError(`找不到項目 #${milestoneId}`);
+  if (!row) throw new NotFoundError(`Milestone #${milestoneId} not found`);
   await touchMilestone(db, userId, milestoneId, ts);
   return row;
 }
@@ -314,7 +316,7 @@ async function getOwnedStep(db: D1Database, userId: string, stepId: number): Pro
     )
     .bind(stepId, userId)
     .first<StepRow>();
-  if (!step) throw new NotFoundError(`找不到步驟 #${stepId}`);
+  if (!step) throw new NotFoundError(`Step #${stepId} not found`);
   return step;
 }
 
@@ -338,7 +340,7 @@ export async function toggleStep(db: D1Database, userId: string, stepId: number,
     )
     .bind(next, ts, stepId, userId)
     .first<StepRow>();
-  if (!row) throw new NotFoundError(`找不到步驟 #${stepId}`);
+  if (!row) throw new NotFoundError(`Step #${stepId} not found`);
   await touchMilestone(db, userId, step.milestone_id, ts);
   return row;
 }

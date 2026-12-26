@@ -179,7 +179,7 @@ describe("釘選唯一性", () => {
 
   test("不能同時釘選並封存", async () => {
     const a = await createMilestone(db, "alice", base());
-    await assert.rejects(updateMilestone(db, "alice", a.id, { pinned: true, archived: true }), /無法同時釘選並封存/);
+    await assert.rejects(updateMilestone(db, "alice", a.id, { pinned: true, archived: true }), /cannot be pinned and archived/);
   });
 });
 
@@ -217,6 +217,6 @@ describe("里程碑步驟", () => {
   });
 
   test("找不到的步驟", async () => {
-    await assert.rejects(toggleStep(db, "alice", 999), /找不到步驟 #999/);
+    await assert.rejects(toggleStep(db, "alice", 999), /Step #999 not found/);
   });
 });

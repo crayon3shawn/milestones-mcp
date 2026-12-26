@@ -3,7 +3,7 @@
  * 每個請求都建立新的 McpServer + transport（sessionIdGenerator: undefined、enableJsonResponse: true）。
  */
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import { authenticate } from "./auth.ts";
+import { authenticate, type AuthResult } from "./auth.ts";
 import { createServer, SERVER_NAME, SERVER_VERSION } from "./server.ts";
 
 export interface Env {
@@ -12,7 +12,7 @@ export interface Env {
   API_KEY?: string;
   /** API_KEY fallback 對應的使用者 id */
   SINGLE_USER_ID?: string;
-  /** 預設時區（IANA），未設定時為 Australia/Brisbane */
+  /** Default IANA time zone; UTC when unset */
   DEFAULT_TIMEZONE?: string;
 }
 
@@ -59,7 +59,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     return json({ error: "method_not_allowed" }, 405, { Allow: "GET, POST, DELETE, OPTIONS" });
   }
 
-  let auth;
+  let auth: AuthResult | null;
   try {
     auth = await authenticate(request, env);
   } catch (err) {
@@ -68,7 +68,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
   }
   if (!auth) {
     return json(
-      { error: "unauthorized", message: "需要有效的 API key（Authorization: Bearer <key> 或 x-api-key）" },
+      { error: "unauthorized", message: "A valid API key is required (Authorization: Bearer <key> or x-api-key)" },
       401,
       { "WWW-Authenticate": 'Bearer realm="milestones-mcp"' },
     );
