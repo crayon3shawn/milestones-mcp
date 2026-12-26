@@ -5,17 +5,18 @@ compatibility_date = "2025-09-01"
 compatibility_flags = ["nodejs_compat"]
 
 [vars]
-# 預設時區（IANA）；個別項目可另外指定
-DEFAULT_TIMEZONE = "Australia/Brisbane"
-# 使用 API_KEY secret 單人模式時對應的使用者 id
+# Default IANA time zone for new items (each item can override it)
+DEFAULT_TIMEZONE = "UTC"
+# User id that the optional API_KEY secret (single-user mode) maps to
 SINGLE_USER_ID = "owner"
-# API_KEY 請用 `wrangler secret put API_KEY` 設定，切勿寫在這裡
+# Never put API_KEY here: use `npx wrangler secret put API_KEY` (or .dev.vars locally)
 
 [[d1_databases]]
 binding = "DB"
 database_name = "milestones-mcp"
-# 執行 `wrangler d1 create milestones-mcp` 後換成實際的 database_id
-database_id = "4aae1ce3-912b-4593-8e95-5f39ccd3a0c2"
+# Local dev works as-is. Before deploying, run `npx wrangler d1 create milestones-mcp`
+# and replace this placeholder with the returned database_id.
+database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "migrations"
 
 [observability]
