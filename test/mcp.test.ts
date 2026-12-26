@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { createTestDb, type TestD1 } from "./helpers/d1.ts";
 import { handleRequest, type Env } from "../src/index.ts";
 import { sha256Hex, constantTimeEqual, extractApiKey } from "../src/auth.ts";
-import { UI_URI, UI_MIME } from "../src/server.ts";
+import { UI_URI, UI_MIME, SERVER_VERSION } from "../src/server.ts";
 
 const ALICE_KEY = "msk_alice_test_key";
 const BOB_KEY = "msk_bob_test_key";
@@ -59,10 +59,10 @@ async function call(name: string, args: Record<string, unknown> = {}, key: strin
 describe("HTTP 路由與 CORS", () => {
   test("/health 與 /", async () => {
     for (const path of ["/health", "/"]) {
-      const res = await handleRequest(new Request("https://example.test" + path), env);
+      const res = await handleRequest(new Request(`https://example.test${path}`), env);
       assert.equal(res.status, 200);
       assert.equal(res.headers.get("access-control-allow-origin"), "*");
-      assert.deepEqual(await res.json(), { ok: true, name: "milestones-mcp", version: "0.1.0", mcp: "/mcp" });
+      assert.deepEqual(await res.json(), { ok: true, name: "milestones-mcp", version: SERVER_VERSION, mcp: "/mcp" });
     }
   });
 
@@ -142,7 +142,7 @@ describe("MCP 工具與 UI 資源", () => {
     assert.match(c.text, /^<!DOCTYPE html>/);
     assert.match(c.text, /ui\/initialize/);
     assert.match(c.text, /ui\/notifications\/size-changed/);
-    assert.match(c.text, /全部倒數/);
+    assert.match(c.text, /All items/);
     assert.doesNotMatch(c.text, /<script[^>]+src=|<link[^>]+href=|https?:\/\/(?!www\.w3)/);
   });
 
@@ -151,6 +151,16 @@ describe("MCP 工具與 UI 資源", () => {
     const html = ((await res.json()) as any).result.contents[0].text as string;
     const script = /<script>([\s\S]*)<\/script>/.exec(html)![1]!;
     assert.doesNotThrow(() => new Function(script));
+  });
+
+  test("UI 的 en 與 zh-TW 字典 key 完全一致", async () => {
+    const res = await rpc("resources/read", { uri: UI_URI });
+    const html = ((await res.json()) as any).result.contents[0].text as string;
+    const literal = /var MESSAGES = (\{[\s\S]*?\n {2}\});/.exec(html)![1]!;
+    const messages = new Function(`return ${literal};`)() as Record<string, Record<string, unknown>>;
+    assert.deepEqual(Object.keys(messages).sort(), ["en", "zh-TW"]);
+    assert.deepEqual(Object.keys(messages["zh-TW"]!).sort(), Object.keys(messages.en!).sort());
+    assert.ok(!html.includes("簽證"), "不應再有個人化預設分類");
   });
 
   test("完整流程：新增、列出、釘選、步驟、封存、刪除", async () => {
@@ -187,11 +197,11 @@ describe("MCP 工具與 UI 資源", () => {
     assert.deepEqual(sc.categories, ["生活", "證照"]);
     const first = sc.milestones[0];
     assert.equal(first.id, m.id);
-    assert.deepEqual(first.progress, { done: 1, total: 2, text: "1/2 完成" });
-    assert.equal(first.status.date_text, "2099 年 8 月 8 日（週六）");
+    assert.deepEqual(first.progress, { done: 1, total: 2, text: "1/2 done" });
+    assert.equal(first.status.date_text, "Sat, Aug 8, 2099");
     const second = sc.milestones[1];
     assert.equal(second.status.effective_mode, "countup");
-    assert.match(second.status.summary, /^已過 /);
+    assert.match(second.status.summary, / since$/);
     assert.match(list.content[0]!.text, /HR 駕照直考/);
 
     // 釘選另一個項目 → 原本的自動取消
@@ -226,7 +236,7 @@ describe("MCP 工具與 UI 資源", () => {
     const body = (await (await rpc("tools/list", {})).json()) as any;
     const list = body.result.tools.find((x: any) => x.name === "list_milestones");
     assert.match(list.description, /pinned_only: true/);
-    assert.match(list.description, /主倒數／精簡畫面/);
+    assert.match(list.description, /main countdown/);
     assert.equal(list.inputSchema.properties.pinned_only.type, "boolean");
     assert.ok(!(list.inputSchema.required ?? []).includes("pinned_only"));
   });
@@ -247,8 +257,8 @@ describe("MCP 工具與 UI 資源", () => {
     assert.equal(sc.total_count, 3);
     assert.equal(sc.pinned_id, pinnedId);
     assert.deepEqual(sc.milestones.map((x: any) => x.id), [pinnedId]);
-    assert.deepEqual(sc.milestones[0].progress, { done: 1, total: 2, text: "1/2 完成" });
-    assert.match(r.content[0]!.text, /目前釘選的主項目/);
+    assert.deepEqual(sc.milestones[0].progress, { done: 1, total: 2, text: "1/2 done" });
+    assert.match(r.content[0]!.text, /Pinned item/);
     assert.match(r.content[0]!.text, /HR 駕照直考/);
     assert.doesNotMatch(r.content[0]!.text, /來澳洲|其他/);
 
@@ -269,7 +279,7 @@ describe("MCP 工具與 UI 資源", () => {
     assert.equal(empty.isError, undefined);
     assert.equal(empty.structuredContent.pinned_only, true);
     assert.deepEqual(empty.structuredContent.milestones, []);
-    assert.match(empty.content[0]!.text, /尚未釘選任何項目/);
+    assert.match(empty.content[0]!.text, /No item is pinned/);
 
     await call("create_milestone", { title: "甲", target_date: "2099-01-01" });
     const p = await call("create_milestone", { title: "乙", target_date: "2099-02-01", pinned: true });
@@ -282,7 +292,7 @@ describe("MCP 工具與 UI 資源", () => {
     assert.equal(sc.total_count, 2);
     assert.equal(sc.pinned_id, null);
     assert.deepEqual(sc.milestones, []);
-    assert.match(r.content[0]!.text, /尚未釘選任何項目（共有 2 個項目）/);
+    assert.match(r.content[0]!.text, /No item is pinned \(2 items in total\)/);
     assert.doesNotMatch(r.content[0]!.text, /甲|乙/);
 
     // 其他使用者的釘選不會出現
@@ -293,16 +303,18 @@ describe("MCP 工具與 UI 資源", () => {
   test("pinned_only 型別錯誤回 isError", async () => {
     const r = await call("list_milestones", { pinned_only: "yes" });
     assert.equal(r.isError, true);
-    assert.match(r.content[0]!.text, /pinned_only 需為 true 或 false/);
+    assert.match(r.content[0]!.text, /pinned_only must be true or false/);
   });
 
   test("UI 支援 pinned_only 精簡模式", async () => {
     const res = await rpc("resources/read", { uri: UI_URI });
     const html = ((await res.json()) as any).result.contents[0].text as string;
     assert.match(html, /pinned_only/);
-    assert.match(html, /展開全部/);
-    assert.match(html, /查看全部/);
-    assert.match(html, /尚未釘選任何項目/);
+    assert.match(html, /Expand all/);
+    assert.match(html, /View all/);
+    assert.match(html, /Nothing pinned yet/);
+    assert.match(html, /展開全部/); // zh-TW 字典也在
+    assert.doesNotMatch(html, /__APP_VERSION__/);
   });
 
   test("其他使用者的項目回 isError（找不到）", async () => {
@@ -320,7 +332,7 @@ describe("MCP 工具與 UI 資源", () => {
     ] as const) {
       const r = await call(name, args, BOB_KEY);
       assert.equal(r.isError, true, name);
-      assert.match(r.content[0]!.text, /找不到/);
+      assert.match(r.content[0]!.text, /not found/);
     }
     assert.equal((await call("list_milestones", {}, BOB_KEY)).structuredContent.count, 0);
   });
@@ -329,14 +341,14 @@ describe("MCP 工具與 UI 資源", () => {
     const cases: [string, Record<string, unknown>, RegExp][] = [
       ["create_milestone", { title: "x", target_date: "2027-02-30" }, /YYYY-MM-DD/],
       ["create_milestone", { title: "x", target_date: "2027/08/08" }, /YYYY-MM-DD/],
-      ["create_milestone", { title: "   ", target_date: "2027-08-08" }, /標題不可為空白/],
+      ["create_milestone", { title: "   ", target_date: "2027-08-08" }, /title must not be blank/],
       ["create_milestone", { title: "x", target_date: "2027-08-08", target_time: "25:00" }, /HH:MM/],
       ["create_milestone", { title: "x", target_date: "2027-08-08", mode: "forever" }, /countdown/],
       ["create_milestone", { title: "x", target_date: "2027-08-08", timezone: "Mars/Base" }, /IANA/],
-      ["update_milestone", { id: -1 }, /id需為正整數/],
-      ["update_milestone", { id: 1, pinned: true, archived: true }, /無法同時釘選並封存/],
-      ["add_milestone_step", { milestone_id: 1, title: "" }, /標題不可為空白/],
-      ["toggle_milestone_step", { step_id: "abc" }, /step_id需為正整數/],
+      ["update_milestone", { id: -1 }, /id must be a positive integer/],
+      ["update_milestone", { id: 1, pinned: true, archived: true }, /cannot be pinned and archived/],
+      ["add_milestone_step", { milestone_id: 1, title: "" }, /title must not be blank/],
+      ["toggle_milestone_step", { step_id: "abc" }, /step_id must be a positive integer/],
     ];
     for (const [name, args, re] of cases) {
       const r = await call(name, args);

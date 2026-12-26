@@ -4,14 +4,18 @@
  *   ui/initialize → ui/notifications/initialized、接收 ui/notifications/tool-result、
  *   以 tools/call 呼叫工具、以 ui/notifications/size-changed 回報高度。
  *
+ * 介面文字支援 en / zh-TW：依 host 的 hostContext.locale，其次 navigator.language 決定（預設英文）。
+ *
  * 注意：此檔以 String.raw 包住整份 HTML，內嵌腳本請勿使用反引號或「$ + {」。
  */
-export const APP_HTML = String.raw`<!DOCTYPE html>
-<html lang="zh-Hant-TW">
+import pkg from "../package.json" with { type: "json" };
+
+const TEMPLATE = String.raw`<!DOCTYPE html>
+<html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>倒數與里程碑</title>
+<title>Milestones</title>
 <style>
   :root {
     --bg: #0f1115;
@@ -155,13 +159,114 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
 </style>
 </head>
 <body>
-<div id="app"><div class="loading">載入中…</div></div>
+<div id="app"><div class="loading">…</div></div>
 <script>
 (function () {
   "use strict";
 
-  var PRESET_CATEGORIES = ["簽證", "證照", "生活", "補助"];
-  var MODE_LABELS = { auto: "自動（到期後轉正數）", countdown: "倒數", countup: "正數累計" };
+  // ---------- i18n ----------
+  var MESSAGES = {
+    en: {
+      presetCategories: ["Work", "Personal", "Health", "Travel"],
+      modeAuto: "Auto (count up after the date)", modeCountdown: "Countdown", modeCountup: "Count-up",
+      noHost: "MCP host not found", timeout: "Timed out waiting for the host", hostError: "Host returned an error",
+      genericError: "Something went wrong", actionFailed: "Action failed",
+      close: "Close", loading: "Loading…", openInHost: "Open this card in an MCP Apps-capable client.",
+      onlyHero: "Pinned only", noHeroTitle: "No pinned item", noHeroHint: "Press \u201c📌 Pin\u201d on an item below to show it here.",
+      allItems: "All items", addNew: "+ New item", emptyCategory: "No items in this category",
+      emptyAll: "No items yet \u2014 press \u201c+ New item\u201d to start!",
+      compactNoneTitle: "Nothing pinned yet",
+      compactNoneHint: "{n} items in total \u2014 pin one from the full list to show it here.",
+      compactNoneEmpty: "No items yet \u2014 add one from the full list.",
+      viewAll: "View all", expandAll: "Expand all", expandAllN: "Expand all ({n})",
+      heroTag: "📌 Pinned", notStarted: "Not started", since: "Since", expired: "Expired", left: "Left",
+      dayUnit: "days", dayUnit1: "day", expiredAgo: "Expired {n} days ago", expiredAgo1: "Expired 1 day ago", expiredToday: "Expired today",
+      all: "All", hideArchived: "Hide archived", showArchived: "Show archived",
+      steps: "Steps {t}", tagPinned: "📌 Pinned", tagCountup: "↑ Count-up", tagArchived: "Archived",
+      collapseSteps: "Hide steps ▲", addSteps: "+ Add steps", due: "Due {d}", deleteStep: "Delete step",
+      stepPlaceholder: "New step, e.g. book the exam", dueOptional: "Due date (optional)", add: "Add",
+      pinned: "📌 Pinned", pin: "📌 Pin", edit: "Edit", unarchive: "Unarchive", archive: "Archive",
+      confirmDelete: "Really delete?", del: "Delete", cancel: "Cancel",
+      titlePlaceholder: "e.g. Driving test, Marathon, Moved to Tokyo",
+      categoryPlaceholder: "Work, Personal, Health…", notePlaceholder: "Note (optional)",
+      needTitle: "Please enter a title", needDate: "Please pick a date",
+      formNew: "New item", formEdit: "Edit \u201c{t}\u201d",
+      fTitle: "Title", fDate: "Date", fTime: "Time (optional, defaults to 00:00)", fMode: "Mode",
+      fTz: "Time zone (IANA)", fCategory: "Category (optional)", fNote: "Note",
+      fPin: "📌 Pin as the hero item (unpins the current one)",
+      modeHint: "Countdown: time left until a future date. Count-up: time since a past date. Auto: counts down, then counts up once the date passes.",
+      create: "Create", save: "Save",
+      year: "{n} year", years: "{n} years", month: "{n} month", months: "{n} months", day: "{n} day", days: "{n} days",
+      hms: "{h}h {m}m {s}s",
+      weekdays: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+      monthNames: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+      date: "{w}, {mn} {d}, {y}"
+    },
+    "zh-TW": {
+      presetCategories: ["工作", "生活", "健康", "旅行"],
+      modeAuto: "自動（到期後轉正數）", modeCountdown: "倒數", modeCountup: "正數累計",
+      noHost: "找不到 MCP host", timeout: "等待回應逾時", hostError: "host 回傳錯誤",
+      genericError: "發生錯誤", actionFailed: "操作失敗",
+      close: "關閉", loading: "載入中…", openInHost: "請在支援 MCP Apps 的客戶端中開啟此卡片。",
+      onlyHero: "只看主倒數", noHeroTitle: "尚未釘選主項目", noHeroHint: "在下方項目按「📌 釘選」即可顯示在最上方",
+      allItems: "全部倒數", addNew: "+ 新增倒數", emptyCategory: "這個分類沒有項目",
+      emptyAll: "還沒有任何項目，按「+ 新增倒數」開始吧！",
+      compactNoneTitle: "尚未釘選任何項目",
+      compactNoneHint: "共有 {n} 個項目，到完整列表按「📌 釘選」即可顯示在這裡",
+      compactNoneEmpty: "還沒有任何項目，先到完整列表新增一個吧",
+      viewAll: "查看全部", expandAll: "展開全部", expandAllN: "展開全部（{n}）",
+      heroTag: "📌 主倒數", notStarted: "尚未開始", since: "已過", expired: "已到期", left: "還有",
+      dayUnit: "天", dayUnit1: "天", expiredAgo: "{n} 天前到期", expiredAgo1: "1 天前到期", expiredToday: "今天到期",
+      all: "全部", hideArchived: "隱藏已封存", showArchived: "顯示已封存",
+      steps: "里程碑 {t}", tagPinned: "📌 主倒數", tagCountup: "↑ 正數累計", tagArchived: "已封存",
+      collapseSteps: "收合里程碑 ▲", addSteps: "+ 加入里程碑步驟", due: "期限 {d}", deleteStep: "刪除步驟",
+      stepPlaceholder: "新增步驟，例如：預約考試", dueOptional: "期限（可選）", add: "新增",
+      pinned: "📌 已釘選", pin: "📌 釘選", edit: "編輯", unarchive: "取消封存", archive: "封存",
+      confirmDelete: "確定刪除？", del: "刪除", cancel: "取消",
+      titlePlaceholder: "例如：駕照路考、半程馬拉松、搬到台北",
+      categoryPlaceholder: "工作、生活、健康…", notePlaceholder: "備註（可選）",
+      needTitle: "請輸入標題", needDate: "請選擇日期",
+      formNew: "新增倒數", formEdit: "編輯「{t}」",
+      fTitle: "標題", fDate: "日期", fTime: "時間（可選，未填為 00:00）", fMode: "模式",
+      fTz: "時區（IANA）", fCategory: "分類（可選）", fNote: "備註",
+      fPin: "📌 釘選為主項目（會取消原本的釘選）",
+      modeHint: "倒數：計算到未來日期；正數累計：從過去某天算到現在；自動：未來倒數，到期後轉為正數累計。",
+      create: "新增", save: "儲存",
+      year: "{n} 年", years: "{n} 年", month: "{n} 個月", months: "{n} 個月", day: "{n} 天", days: "{n} 天",
+      hms: "{h} 小時 {m} 分 {s} 秒",
+      weekdays: ["日", "一", "二", "三", "四", "五", "六"],
+      monthNames: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"],
+      date: "{y} 年 {mn} 月 {d} 日（週{w}）"
+    }
+  };
+  function pickLocale(tag) {
+    tag = String(tag || "").toLowerCase();
+    return tag.indexOf("zh") === 0 ? "zh-TW" : "en";
+  }
+  var locale = pickLocale(typeof navigator !== "undefined" ? navigator.language : "");
+  function setLocale(tag) {
+    locale = pickLocale(tag);
+    document.documentElement.lang = locale === "zh-TW" ? "zh-Hant-TW" : "en";
+  }
+  setLocale(locale);
+  function t(key, vars) {
+    var str = MESSAGES[locale][key];
+    if (str === undefined) str = MESSAGES.en[key];
+    if (vars && typeof str === "string") {
+      str = str.replace(/\{(\w+)\}/g, function (m, k) { return vars[k] !== undefined ? String(vars[k]) : m; });
+    }
+    return str;
+  }
+  function count(n, one, many) { return t(n === 1 ? one : many, { n: n }); }
+  function modeLabel(m) { return t(m === "countdown" ? "modeCountdown" : m === "countup" ? "modeCountup" : "modeAuto"); }
+  function formatDate(dateStr, timeStr) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr || "");
+    if (!m) return dateStr || "";
+    var y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+    var wd = new Date(Date.UTC(y, mo - 1, d)).getUTCDay();
+    var base = t("date", { y: y, mn: t("monthNames")[mo - 1], d: d, w: t("weekdays")[wd] });
+    return timeStr ? base + " " + timeStr : base;
+  }
   var DAY = 86400000, HOUR = 3600000, MINUTE = 60000;
 
   var state = {
@@ -187,10 +292,10 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
   function notify(method, params) { send({ jsonrpc: "2.0", method: method, params: params || {} }); }
   function request(method, params, timeoutMs) {
     return new Promise(function (resolve, reject) {
-      if (!hasHost) { reject(new Error("找不到 MCP host")); return; }
+      if (!hasHost) { reject(new Error(t("noHost"))); return; }
       var id = nextId++;
       var timer = setTimeout(function () {
-        if (pending[id]) { delete pending[id]; reject(new Error("等待回應逾時")); }
+        if (pending[id]) { delete pending[id]; reject(new Error(t("timeout"))); }
       }, timeoutMs || 30000);
       pending[id] = { resolve: resolve, reject: reject, timer: timer };
       send({ jsonrpc: "2.0", id: id, method: method, params: params || {} });
@@ -206,7 +311,7 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
       if (!p) return;
       delete pending[msg.id];
       clearTimeout(p.timer);
-      if (msg.error) p.reject(new Error(msg.error.message || "host 回傳錯誤"));
+      if (msg.error) p.reject(new Error(msg.error.message || t("hostError")));
       else p.resolve(msg.result);
       return;
     }
@@ -237,7 +342,7 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
       }
       render();
     } else if (result.isError) {
-      showError(resultText(result) || "發生錯誤");
+      showError(resultText(result) || t("genericError"));
     } else if (!state.data) {
       refresh();
     }
@@ -245,7 +350,7 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
 
   function callTool(name, args) {
     return request("tools/call", { name: name, arguments: args || {} }).then(function (res) {
-      if (res && res.isError) throw new Error(resultText(res) || "操作失敗");
+      if (res && res.isError) throw new Error(resultText(res) || t("actionFailed"));
       return res;
     });
   }
@@ -283,7 +388,7 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
       try {
         f = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
       } catch (e) {
-        f = new Intl.DateTimeFormat("en-US", { timeZone: "Australia/Brisbane", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+        f = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
       }
       fmtCache[tz] = f;
     }
@@ -315,9 +420,10 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
   }
   function ymdText(d) {
     var head = [];
-    if (d.years > 0) head.push(d.years + " 年");
-    if (d.months > 0) head.push(d.months + " 個月");
-    return head.length ? head.join(" ") + " · " + d.days + " 天" : d.days + " 天";
+    if (d.years > 0) head.push(count(d.years, "year", "years"));
+    if (d.months > 0) head.push(count(d.months, "month", "months"));
+    var dayPart = count(d.days, "day", "days");
+    return head.length ? head.join(" ") + " · " + dayPart : dayPart;
   }
   function pad(n) { return (n < 10 ? "0" : "") + n; }
 
@@ -333,13 +439,13 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
       var s = Math.floor(rest / 1000);
       return {
         eff: eff, expired: !future, days: days,
-        hms: pad(h) + " 小時 " + pad(m) + " 分 " + pad(s) + " 秒",
+        hms: t("hms", { h: pad(h), m: pad(m), s: pad(s) }),
         clock: pad(h) + ":" + pad(m) + ":" + pad(s),
         agoDays: future ? 0 : Math.floor((now - target) / DAY)
       };
     }
     var elapsed = Math.max(0, now - target);
-    var tz = item.timezone || "Australia/Brisbane";
+    var tz = item.timezone || "UTC";
     var diff = calDiff(zoned(target, tz), zoned(Math.max(now, target), tz));
     return { eff: eff, expired: false, notStarted: future, days: Math.floor(elapsed / DAY), ymd: ymdText(diff) };
   }
@@ -380,11 +486,11 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
     if (state.error) {
       app.appendChild(h("div", { class: "toast", role: "alert" },
         h("span", { text: state.error }),
-        h("button", { class: "x", "aria-label": "關閉", onclick: function () { state.error = null; render(); } }, "×")));
+        h("button", { class: "x", "aria-label": t("close"), onclick: function () { state.error = null; render(); } }, "×")));
     }
 
     if (!state.data) {
-      app.appendChild(h("div", { class: "loading", text: hasHost ? "載入中…" : "請在支援 MCP Apps 的客戶端中開啟此卡片。" }));
+      app.appendChild(h("div", { class: "loading", text: hasHost ? t("loading") : t("openInHost") }));
       reportSize();
       return;
     }
@@ -403,14 +509,14 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
     if (pinned) {
       app.appendChild(renderHero(pinned));
       app.appendChild(h("div", { class: "compact-actions" },
-        h("button", { class: "link-btn", disabled: state.busy, onclick: function () { setPinnedOnly(true); } }, "只看主倒數")));
+        h("button", { class: "link-btn", disabled: state.busy, onclick: function () { setPinnedOnly(true); } }, t("onlyHero"))));
     } else app.appendChild(h("div", { class: "hero-empty" },
-      h("div", { text: "尚未釘選主項目" }),
-      h("div", { class: "hint", text: "在下方項目按「📌 釘選」即可顯示在小工具最上方" })));
+      h("div", { text: t("noHeroTitle") }),
+      h("div", { class: "hint", text: t("noHeroHint") })));
 
     app.appendChild(h("div", { class: "section-head" },
-      h("h2", { text: "全部倒數" }),
-      h("button", { class: "btn-primary", disabled: state.busy, onclick: function () { state.editing = "new"; state.confirmDelete = null; render(); } }, "+ 新增倒數")));
+      h("h2", { text: t("allItems") }),
+      h("button", { class: "btn-primary", disabled: state.busy, onclick: function () { state.editing = "new"; state.confirmDelete = null; render(); } }, t("addNew"))));
 
     app.appendChild(renderFilters(items));
 
@@ -418,7 +524,7 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
 
     var visible = items.filter(function (it) { return !state.cat || it.category === state.cat; });
     if (!visible.length) {
-      app.appendChild(h("div", { class: "empty", text: items.length ? "這個分類沒有項目" : "還沒有任何項目，按「+ 新增倒數」開始吧！" }));
+      app.appendChild(h("div", { class: "empty", text: items.length ? t("emptyCategory") : t("emptyAll") }));
     }
     visible.forEach(function (it) {
       app.appendChild(state.editing === it.id ? renderForm(it) : renderCard(it));
@@ -443,13 +549,13 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
     if (!pinned) {
       var total = state.data.total_count || 0;
       return h("div", { class: "compact-empty" },
-        h("div", { text: "尚未釘選任何項目" }),
-        h("div", { class: "hint", text: total ? "共有 " + total + " 個項目，到完整列表按「📌 釘選」即可顯示在這裡" : "還沒有任何項目，先到完整列表新增一個吧" }),
+        h("div", { text: t("compactNoneTitle") }),
+        h("div", { class: "hint", text: total ? t("compactNoneHint", { n: total }) : t("compactNoneEmpty") }),
         h("div", { class: "compact-actions" },
-          h("button", { class: "btn", disabled: state.busy, onclick: function () { setPinnedOnly(false); } }, "查看全部")));
+          h("button", { class: "btn", disabled: state.busy, onclick: function () { setPinnedOnly(false); } }, t("viewAll"))));
     }
     var wrap = h("div", { class: "compact-card" }, renderHero(pinned));
-    var more = state.data.total_count > 1 ? "展開全部（" + state.data.total_count + "）" : "展開全部";
+    var more = state.data.total_count > 1 ? t("expandAllN", { n: state.data.total_count }) : t("expandAll");
     wrap.appendChild(h("div", { class: "compact-actions" },
       h("button", { class: "btn", disabled: state.busy, onclick: function () { setPinnedOnly(false); } }, more)));
     return wrap;
@@ -458,10 +564,10 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
   function renderHero(it) {
     var countWrap = h("div");
     var hero = h("div", { class: "hero" },
-      h("div", { class: "hero-tag", text: "📌 小工具顯示中" }),
+      h("div", { class: "hero-tag", text: t("heroTag") }),
       h("div", { class: "hero-title", text: it.title }),
       countWrap,
-      h("div", { class: "hero-date", text: it.status.date_text }),
+      h("div", { class: "hero-date", text: formatDate(it.target_date, it.target_time) }),
       it.note ? h("div", { class: "hero-note", text: it.note }) : null,
       it.progress ? h("div", { class: "hero-progress" }, progressLine(it, false)) : null);
 
@@ -473,18 +579,20 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
         lastEff = key;
         countWrap.textContent = "";
         var label, cls;
-        if (st.eff === "countup") { label = st.notStarted ? "尚未開始" : "已過"; cls = "up"; }
-        else if (st.expired) { label = "已到期"; cls = "expired"; }
-        else { label = "還有"; cls = "down"; }
+        if (st.eff === "countup") { label = st.notStarted ? t("notStarted") : t("since"); cls = "up"; }
+        else if (st.expired) { label = t("expired"); cls = "expired"; }
+        else { label = t("left"); cls = "down"; }
         countWrap.appendChild(h("div", { class: "hero-label " + cls, text: label }));
         countWrap.appendChild(h("div", { class: "hero-days" },
           h("span", { class: "big num" + (st.expired ? " expired" : ""), "data-k": "days" }),
-          h("span", { class: "unit", text: "天" })));
+          h("span", { class: "unit", "data-k": "unit" })));
         countWrap.appendChild(h("div", { class: "hero-sub num", "data-k": "sub" }));
       }
-      countWrap.querySelector("[data-k=days]").textContent = String(st.eff === "countdown" && st.expired ? st.agoDays : st.days);
+      var heroDays = st.eff === "countdown" && st.expired ? st.agoDays : st.days;
+      countWrap.querySelector("[data-k=days]").textContent = String(heroDays);
+      countWrap.querySelector("[data-k=unit]").textContent = t(heroDays === 1 ? "dayUnit1" : "dayUnit");
       countWrap.querySelector("[data-k=sub]").textContent =
-        st.eff === "countup" ? st.ymd : st.expired ? (st.agoDays > 0 ? st.agoDays + " 天前到期" : "今天到期") : st.hms;
+        st.eff === "countup" ? st.ymd : st.expired ? (st.agoDays > 1 ? t("expiredAgo", { n: st.agoDays }) : st.agoDays === 1 ? t("expiredAgo1") : t("expiredToday")) : st.hms;
     });
     return hero;
   }
@@ -495,7 +603,7 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
     items.forEach(function (it) { if (it.category && cats.indexOf(it.category) < 0) cats.push(it.category); });
     var row = h("div", { class: "filters" });
     if (cats.length) {
-      row.appendChild(h("button", { class: "chip" + (state.cat ? "" : " on"), onclick: function () { state.cat = null; render(); } }, "全部"));
+      row.appendChild(h("button", { class: "chip" + (state.cat ? "" : " on"), onclick: function () { state.cat = null; render(); } }, t("all")));
       cats.forEach(function (c) {
         row.appendChild(h("button", { class: "chip" + (state.cat === c ? " on" : ""), onclick: function () { state.cat = state.cat === c ? null : c; render(); } }, c));
       });
@@ -504,14 +612,14 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
       class: "chip" + (state.includeArchived ? " on" : ""),
       disabled: state.busy,
       onclick: function () { state.includeArchived = !state.includeArchived; act(function () {}); }
-    }, state.includeArchived ? "隱藏已封存" : "顯示已封存"));
+    }, state.includeArchived ? t("hideArchived") : t("showArchived")));
     return row;
   }
 
   function progressLine(it, clickable) {
     var pct = it.progress.total ? Math.round((it.progress.done / it.progress.total) * 100) : 0;
     var inner = [
-      h("span", { class: "num", text: "里程碑 " + it.progress.text }),
+      h("span", { class: "num", text: t("steps", { t: it.progress.done + "/" + it.progress.total }) }),
       h("span", { class: "bar" }, h("i", { style: "width:" + pct + "%" }))
     ];
     if (!clickable) return h("div", { class: "steps-head" }, inner);
@@ -523,10 +631,10 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
   function renderCard(it) {
     var up = it.status.effective_mode === "countup";
     var tags = h("span", { class: "tags" },
-      it.pinned ? h("span", { class: "tag pin", text: "📌 小工具" }) : null,
-      up ? h("span", { class: "tag up", text: "↑ 正數累計" }) : null,
+      it.pinned ? h("span", { class: "tag pin", text: t("tagPinned") }) : null,
+      up ? h("span", { class: "tag up", text: t("tagCountup") }) : null,
       it.category ? h("span", { class: "tag cat", text: it.category }) : null,
-      it.archived ? h("span", { class: "tag arch", text: "已封存" }) : null);
+      it.archived ? h("span", { class: "tag arch", text: t("tagArchived") }) : null);
 
     var count = h("div", { class: "card-count" });
     var lastKey = null;
@@ -536,12 +644,14 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
       if (key !== lastKey) {
         lastKey = key;
         count.textContent = "";
-        var pre = st.eff === "countup" ? (st.notStarted ? "尚未開始" : "已過") : (st.expired ? "已到期" : "還有");
+        var pre = st.eff === "countup" ? (st.notStarted ? t("notStarted") : t("since")) : (st.expired ? t("expired") : t("left"));
         count.appendChild(h("div", { class: "pre" + (st.eff === "countup" ? "" : " down"), text: pre }));
-        count.appendChild(h("div", { class: "days num" + (st.expired ? " expired" : "") }, h("span", { "data-k": "d" }), h("small", { text: "天" })));
+        count.appendChild(h("div", { class: "days num" + (st.expired ? " expired" : "") }, h("span", { "data-k": "d" }), h("small", { "data-k": "u" })));
         count.appendChild(h("div", { class: "sub num", "data-k": "s" }));
       }
-      count.querySelector("[data-k=d]").textContent = String(st.eff === "countdown" && st.expired ? st.agoDays : st.days);
+      var cardDays = st.eff === "countdown" && st.expired ? st.agoDays : st.days;
+      count.querySelector("[data-k=d]").textContent = String(cardDays);
+      count.querySelector("[data-k=u]").textContent = t(cardDays === 1 ? "dayUnit1" : "dayUnit");
       count.querySelector("[data-k=s]").textContent = st.eff === "countup" ? st.ymd : (st.expired ? "" : st.clock);
     });
 
@@ -549,7 +659,7 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
       h("div", { class: "card-main" },
         h("div", { class: "card-info" },
           h("div", { class: "card-title" }, it.title, tags),
-          h("div", { class: "card-date", text: it.status.date_text + (it.timezone !== state.data.default_timezone ? "（" + it.timezone + "）" : "") }),
+          h("div", { class: "card-date", text: formatDate(it.target_date, it.target_time) + (it.timezone !== state.data.default_timezone ? " (" + it.timezone + ")" : "") }),
           it.note ? h("div", { class: "card-note", text: it.note }) : null),
         count),
       renderSteps(it),
@@ -563,7 +673,7 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
     if (it.progress) wrap.appendChild(progressLine(it, true));
     else {
       wrap.appendChild(h("button", { class: "steps-head", onclick: function () { state.openSteps[it.id] = !open; render(); } },
-        h("span", { text: open ? "收合里程碑 ▲" : "+ 加入里程碑步驟" })));
+        h("span", { text: open ? t("collapseSteps") : t("addSteps") })));
     }
     if (!open) return wrap;
     it.steps.forEach(function (s) {
@@ -574,14 +684,14 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
           onclick: function () { act(function () { return callTool("toggle_milestone_step", { step_id: s.id }); }); }
         }, s.done ? "✓" : ""),
         h("span", { class: "step-title", text: s.title }),
-        s.due_date ? h("span", { class: "step-due num", text: "期限 " + s.due_date }) : null,
-        h("button", { class: "x", "aria-label": "刪除步驟", title: "刪除步驟", disabled: state.busy,
+        s.due_date ? h("span", { class: "step-due num", text: t("due", { d: s.due_date }) }) : null,
+        h("button", { class: "x", "aria-label": t("deleteStep"), title: t("deleteStep"), disabled: state.busy,
           onclick: function () { act(function () { return callTool("delete_milestone_step", { step_id: s.id }); }); } }, "×")));
     });
     var inputId = "step-input-" + it.id;
     var dueId = "step-due-" + it.id;
-    var input = h("input", { class: "in", id: inputId, placeholder: "新增步驟，例如：預約考試", maxlength: "200" });
-    var due = h("input", { class: "in", id: dueId, type: "date", style: "max-width:150px", title: "期限（可選）" });
+    var input = h("input", { class: "in", id: inputId, placeholder: t("stepPlaceholder"), maxlength: "200" });
+    var due = h("input", { class: "in", id: dueId, type: "date", style: "max-width:150px", title: t("dueOptional") });
     function add() {
       var title = input.value.trim();
       if (!title) return;
@@ -591,7 +701,7 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
       act(function () { return callTool("add_milestone_step", args); });
     }
     input.addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.isComposing) add(); });
-    wrap.appendChild(h("div", { class: "add-step" }, input, due, h("button", { class: "btn", disabled: state.busy, onclick: add }, "新增")));
+    wrap.appendChild(h("div", { class: "add-step" }, input, due, h("button", { class: "btn", disabled: state.busy, onclick: add }, t("add"))));
     return wrap;
   }
 
@@ -601,12 +711,12 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
       it.archived ? null : h("button", {
         class: "btn" + (it.pinned ? " pin-on" : ""), disabled: state.busy,
         onclick: function () { act(function () { return callTool("update_milestone", { id: it.id, pinned: !it.pinned }); }); }
-      }, it.pinned ? "📌 已釘選" : "📌 釘選"),
-      h("button", { class: "btn", disabled: state.busy, onclick: function () { state.editing = it.id; state.confirmDelete = null; render(); } }, "編輯"),
+      }, it.pinned ? t("pinned") : t("pin")),
+      h("button", { class: "btn", disabled: state.busy, onclick: function () { state.editing = it.id; state.confirmDelete = null; render(); } }, t("edit")),
       h("button", {
         class: "btn", disabled: state.busy,
         onclick: function () { act(function () { return callTool("update_milestone", { id: it.id, archived: !it.archived }); }); }
-      }, it.archived ? "取消封存" : "封存"),
+      }, it.archived ? t("unarchive") : t("archive")),
       h("button", {
         class: "btn danger" + (confirming ? " confirm" : ""), disabled: state.busy,
         onclick: function () {
@@ -614,8 +724,8 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
           state.confirmDelete = null;
           act(function () { return callTool("delete_milestone", { id: it.id }); });
         }
-      }, confirming ? "確定刪除？" : "刪除"),
-      confirming ? h("button", { class: "btn", onclick: function () { state.confirmDelete = null; render(); } }, "取消") : null);
+      }, confirming ? t("confirmDelete") : t("del")),
+      confirming ? h("button", { class: "btn", onclick: function () { state.confirmDelete = null; render(); } }, t("cancel")) : null);
   }
 
   function field(label, control, full) {
@@ -624,32 +734,32 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
 
   function renderForm(it) {
     var isNew = !it;
-    var tzDefault = state.data.default_timezone || "Australia/Brisbane";
-    var title = h("input", { class: "in", id: "f-title", maxlength: "200", required: true, placeholder: "例如：HR 駕照直考、來澳洲", value: it ? it.title : "" });
+    var tzDefault = state.data.default_timezone || "UTC";
+    var title = h("input", { class: "in", id: "f-title", maxlength: "200", required: true, placeholder: t("titlePlaceholder"), value: it ? it.title : "" });
     var date = h("input", { class: "in", id: "f-date", type: "date", required: true, value: it ? it.target_date : "" });
     var time = h("input", { class: "in", id: "f-time", type: "time", value: it && it.target_time ? it.target_time : "" });
     var mode = h("select", { class: "in", id: "f-mode" });
     ["auto", "countdown", "countup"].forEach(function (m) {
-      var opt = h("option", { value: m, text: MODE_LABELS[m] });
+      var opt = h("option", { value: m, text: modeLabel(m) });
       if ((it ? it.mode : "auto") === m) opt.selected = true;
       mode.appendChild(opt);
     });
     var tz = h("input", { class: "in", id: "f-tz", placeholder: tzDefault, value: it ? it.timezone : tzDefault });
-    var cats = PRESET_CATEGORIES.slice();
+    var cats = t("presetCategories").slice();
     (state.data.categories || []).forEach(function (c) { if (cats.indexOf(c) < 0) cats.push(c); });
     var listId = "cat-list";
     var datalist = h("datalist", { id: listId });
     cats.forEach(function (c) { datalist.appendChild(h("option", { value: c })); });
-    var category = h("input", { class: "in", id: "f-cat", list: listId, maxlength: "50", placeholder: "簽證、證照、生活、補助…", value: it && it.category ? it.category : "" });
-    var note = h("textarea", { class: "in", id: "f-note", maxlength: "1000", placeholder: "備註（可選）" });
+    var category = h("input", { class: "in", id: "f-cat", list: listId, maxlength: "50", placeholder: t("categoryPlaceholder"), value: it && it.category ? it.category : "" });
+    var note = h("textarea", { class: "in", id: "f-note", maxlength: "1000", placeholder: t("notePlaceholder") });
     note.value = it && it.note ? it.note : "";
     var pin = h("input", { type: "checkbox", id: "f-pin", checked: it ? it.pinned : false });
 
     function save(e) {
       e.preventDefault();
       var t = title.value.trim();
-      if (!t) { showError("請輸入標題"); return; }
-      if (!date.value) { showError("請選擇日期"); return; }
+      if (!t) { showError(t("needTitle")); return; }
+      if (!date.value) { showError(t("needDate")); return; }
       var tzv = tz.value.trim() || tzDefault;
       var args;
       if (isNew) {
@@ -669,21 +779,21 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
     }
 
     return h("form", { class: "form", onsubmit: save, "data-form": isNew ? "new" : String(it.id) },
-      h("h3", { text: isNew ? "新增倒數" : "編輯「" + it.title + "」" }),
+      h("h3", { text: isNew ? t("formNew") : t("formEdit", { t: it.title }) }),
       h("div", { class: "grid" },
-        field("標題", title, true),
-        field("日期", date),
-        field("時間（可選，未填為 00:00）", time),
-        field("模式", mode),
-        field("時區（IANA）", tz),
-        field("分類（可選）", category, true),
+        field(t("fTitle"), title, true),
+        field(t("fDate"), date),
+        field(t("fTime"), time),
+        field(t("fMode"), mode),
+        field(t("fTz"), tz),
+        field(t("fCategory"), category, true),
         datalist,
-        field("備註", note, true),
-        h("label", { class: "check-line full" }, pin, h("span", { text: "📌 釘選為小工具主項目（會取消原本的釘選）" }))),
-      h("div", { class: "hint", text: "倒數：計算到未來日期；正數累計：從過去某天算到現在；自動：未來倒數，到期後轉為正數累計。" }),
+        field(t("fNote"), note, true),
+        h("label", { class: "check-line full" }, pin, h("span", { text: t("fPin") }))),
+      h("div", { class: "hint", text: t("modeHint") }),
       h("div", { class: "form-actions" },
-        h("button", { type: "button", class: "btn", onclick: function () { state.editing = null; render(); } }, "取消"),
-        h("button", { type: "submit", class: "btn-primary", disabled: state.busy }, isNew ? "新增" : "儲存")));
+        h("button", { type: "button", class: "btn", onclick: function () { state.editing = null; render(); } }, t("cancel")),
+        h("button", { type: "submit", class: "btn-primary", disabled: state.busy }, isNew ? t("create") : t("save"))));
   }
 
   // 重新繪製時保留表單中尚未送出的輸入
@@ -733,9 +843,11 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
   if (hasHost) {
     request("ui/initialize", {
       protocolVersion: "2026-01-26",
-      appInfo: { name: "milestones-mcp", version: "0.1.0" },
+      appInfo: { name: "milestones-mcp", version: "__APP_VERSION__" },
       appCapabilities: {}
-    }, 10000).then(function () {
+    }, 10000).then(function (res) {
+      var hc = res && res.hostContext;
+      if (hc && hc.locale) { setLocale(hc.locale); render(); }
       notify("ui/notifications/initialized", {});
     }).catch(function () {
       notify("ui/notifications/initialized", {});
@@ -749,3 +861,5 @@ export const APP_HTML = String.raw`<!DOCTYPE html>
 </body>
 </html>
 `;
+
+export const APP_HTML: string = TEMPLATE.replace("__APP_VERSION__", pkg.version);

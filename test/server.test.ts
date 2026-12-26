@@ -55,9 +55,9 @@ describe("toPinnedOnly", () => {
     assert.equal(data.total_count, 3);
     assert.equal(data.pinned_id, 2);
     assert.deepEqual(data.milestones.map((m) => m.id), [2]);
-    assert.deepEqual(data.milestones[0]!.progress, { done: 1, total: 2, text: "1/2 完成" });
+    assert.deepEqual(data.milestones[0]!.progress, { done: 1, total: 2, text: "1/2 done" });
     assert.deepEqual(data.categories, ["證照"]);
-    assert.match(pinnedOnlyText(data), /^目前釘選的主項目：\n📌 #2 項目 2/);
+    assert.match(pinnedOnlyText(data), /^Pinned item:\n📌 #2 項目 2/);
   });
 
   test("無釘選：milestones 為空，文字為友善提示且不列出清單", () => {
@@ -68,8 +68,8 @@ describe("toPinnedOnly", () => {
     assert.equal(data.pinned_id, null);
     assert.deepEqual(data.milestones, []);
     const text = pinnedOnlyText(data);
-    assert.match(text, /尚未釘選任何項目/);
-    assert.match(text, /共有 2 個項目/);
+    assert.match(text, /No item is pinned/);
+    assert.match(text, /2 items in total/);
     assert.doesNotMatch(text, /項目 1|項目 2/);
   });
 
@@ -77,7 +77,7 @@ describe("toPinnedOnly", () => {
     const data = toPinnedOnly(list([]));
     assert.equal(data.total_count, 0);
     assert.deepEqual(data.milestones, []);
-    assert.equal(pinnedOnlyText(data), "尚未釘選任何項目，目前也還沒有任何項目。");
+    assert.equal(pinnedOnlyText(data), "No item is pinned and there are no items yet.");
   });
 
   test("已封存的釘選項目不算", () => {
