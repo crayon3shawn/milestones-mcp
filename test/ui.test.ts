@@ -83,6 +83,14 @@ describe("UI content", () => {
     assert.deepEqual(Object.keys(messages["zh-TW"]!).sort(), Object.keys(messages.en!).sort());
   });
 
+  test("no decorative accents or redundant helper copy", () => {
+    assert.doesNotMatch(APP_HTML, /inset 3px 0 0/);
+    assert.doesNotMatch(APP_HTML, /\.card\.up|pin-on|tagMilestone|PHASE_CLASS/);
+    assert.doesNotMatch(APP_HTML, /padding: 48px/);
+    // phase pills are shown only for today; routine phases rely on the D-N / D+N label
+    assert.match(APP_HTML, /if \(st\.phase === "today"\) count\.appendChild/);
+  });
+
   test("appInfo version comes from package.json", () => {
     assert.doesNotMatch(APP_HTML, /__APP_VERSION__/);
   });

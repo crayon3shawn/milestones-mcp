@@ -40,18 +40,16 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased;
   }
-  #app { max-width: 720px; margin: 0 auto; padding: 20px 16px 24px; }
+  #app { max-width: 720px; margin: 0 auto; padding: 16px 16px 12px; }
   button { font: inherit; cursor: pointer; }
   button:disabled { opacity: 0.5; cursor: default; }
   .num { font-variant-numeric: tabular-nums; }
 
   /* Hero (pinned item) */
-  .hero { text-align: center; padding: 12px 8px 24px; }
+  .hero { text-align: center; padding: 8px 8px 12px; }
   .hero-tag { color: var(--muted); font-size: 12px; letter-spacing: 0.04em; }
   .hero-title { font-size: 22px; font-weight: 800; margin: 6px 0 2px; word-break: break-word; }
   .hero-label { display: inline-block; margin-top: 6px; font-size: 12px; font-weight: 700; padding: 2px 10px; border-radius: 999px; }
-  .hero-label.up { color: var(--teal); background: var(--teal-soft); }
-  .hero-label.down { color: var(--yellow); background: var(--yellow-soft); }
   .hero-label.today { color: #14161b; background: var(--yellow); }
   .hero-days { display: flex; align-items: baseline; justify-content: center; gap: 6px; margin-top: 2px; }
   .hero-days .big { font-size: 84px; font-weight: 900; line-height: 1.05; color: var(--yellow); letter-spacing: -0.02em; }
@@ -60,8 +58,8 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
   .hero-date { color: var(--muted); margin-top: 10px; }
   .hero-note { color: var(--muted); margin-top: 2px; white-space: pre-wrap; word-break: break-word; }
   /* Compact mode (pinned_only) */
-  #app.compact { padding: 12px 12px 14px; }
-  .compact .hero { padding: 4px 4px 10px; }
+  #app.compact { padding: 12px 12px 8px; }
+  .compact .hero { padding: 4px 4px 6px; }
   .compact .hero-title { font-size: 18px; }
   .compact .hero-days .big { font-size: 60px; }
   .compact .hero-sub { font-size: 16px; }
@@ -71,7 +69,7 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
   .compact-empty .compact-actions { margin-top: 10px; }
   .link-btn { background: none; border: 0; color: var(--muted); font-size: 12px; padding: 2px 6px; text-decoration: underline; }
   .link-btn:hover { color: var(--text); }
-  .hero-empty { text-align: center; color: var(--muted); padding: 28px 8px; border: 1px dashed var(--line); border-radius: 16px; margin-bottom: 20px; }
+  .hero-empty { text-align: center; color: var(--muted); padding: 16px 8px; border: 1px dashed var(--line); border-radius: 16px; margin-bottom: 16px; }
 
   /* Section header */
   .section-head { display: flex; align-items: center; justify-content: space-between; margin: 8px 0 12px; gap: 12px; }
@@ -85,8 +83,8 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
 
   /* Cards */
   .card { background: var(--card); border-radius: 16px; padding: 16px; margin-bottom: 12px; border: 1px solid transparent; }
+  .card:last-child, .form:last-child { margin-bottom: 0; }
   .card.pinned { border-color: rgba(245, 197, 24, 0.35); }
-  .card.up { box-shadow: inset 3px 0 0 var(--teal); }
   .card.archived { opacity: 0.6; }
   .card-main { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
   .card-info { min-width: 0; flex: 1; }
@@ -95,22 +93,18 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
   .tag { font-size: 11px; font-weight: 700; border-radius: 6px; padding: 1px 6px; white-space: nowrap; }
   .tag.pin { color: var(--yellow); background: var(--yellow-soft); }
   .tag.cat { color: var(--muted); background: var(--card-2); }
-  .tag.up { color: var(--teal); background: var(--teal-soft); }
   .tag.arch { color: var(--dim); background: var(--card-2); }
   .card-date { color: var(--muted); font-size: 13px; margin-top: 4px; }
   .card-note { color: var(--muted); font-size: 13px; margin-top: 2px; white-space: pre-wrap; word-break: break-word; }
   .card-count { text-align: right; flex-shrink: 0; }
-  .card-count .pre { font-size: 12px; font-weight: 700; color: var(--teal); }
-  .card-count .pre.down { color: var(--muted); }
-  .card-count .pre.today { color: var(--yellow); }
-  .card-count .days { font-size: 28px; font-weight: 900; color: var(--yellow); line-height: 1.1; }
-  .card-count .days.up { color: var(--teal); }
-  .card-count .sub { color: var(--text); font-size: 13px; font-weight: 600; }
+  .card-count .pre { font-size: 12px; font-weight: 700; color: var(--yellow); }
+  .card-count .days { font-size: 24px; font-weight: 800; color: var(--text); line-height: 1.1; }
+  .card-count .days.today { color: var(--yellow); }
+  .card-count .sub { color: var(--muted); font-size: 13px; }
 
   .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   .btn { background: transparent; color: var(--text); border: 1px solid #3a3f4b; border-radius: 999px; padding: 5px 14px; font-size: 13px; font-weight: 600; }
   .btn:hover { background: var(--card-2); }
-  .btn.pin-on { background: var(--yellow); border-color: var(--yellow); color: #14161b; font-weight: 800; }
   .btn.danger { color: var(--red); border-color: var(--red-line); }
   .btn.danger.confirm { background: rgba(248, 113, 113, 0.14); }
 
@@ -135,8 +129,8 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
   .hint { color: var(--dim); font-size: 12px; }
 
   .toast { position: sticky; top: 8px; z-index: 5; background: #3b1d1d; color: #fecaca; border: 1px solid var(--red-line); border-radius: 12px; padding: 8px 12px; margin-bottom: 12px; display: flex; justify-content: space-between; gap: 8px; }
-  .empty { color: var(--muted); text-align: center; padding: 24px 8px; }
-  .loading { color: var(--muted); text-align: center; padding: 48px 8px; }
+  .empty { color: var(--muted); text-align: center; padding: 16px 8px; }
+  .loading { color: var(--muted); text-align: center; padding: 16px 8px; }
   @media (max-width: 480px) {
     .hero-days .big { font-size: 64px; }
     .grid { grid-template-columns: 1fr; }
@@ -268,24 +262,24 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
       genericError: "Something went wrong", actionFailed: "Operation failed",
       dismiss: "Dismiss", loading: "Loading…", openInHost: "Open this card in a client that supports MCP Apps.",
       showPinnedOnly: "Show pinned only", noPinnedTitle: "No pinned item yet",
-      noPinnedHint: "Tap \u201c📌 Pin\u201d on an item below to feature it at the top of the widget",
+      noPinnedHint: "Pin an item to show it here.",
       allDdays: "All D-Days", newDday: "+ New D-Day", emptyCategory: "No items in this category",
-      emptyAll: "No items yet. Tap \u201c+ New D-Day\u201d to get started!",
-      compactHint: "You have {items}. Open the full list and tap \u201c📌 Pin\u201d to show one here.",
-      compactEmpty: "No items yet. Open the full list to add one.",
+      emptyAll: "No D-Days yet.",
+      compactHint: "You have {items}. Pin one to show it here.",
+      compactEmpty: "No D-Days yet.",
       viewAll: "View all", showAll: "Show all", showAllN: "Show all ({n})",
-      heroTag: "📌 Pinned to widget",
+      heroTag: "Pinned",
       phaseCountdown: "Countdown", phaseToday: "Today", phaseMilestone: "Milestone",
-      tagPinned: "📌 Widget", tagMilestone: "★ Milestone", tagArchived: "Archived",
+      tagPinned: "Pinned", tagArchived: "Archived",
       all: "All", hideArchived: "Hide archived", showArchived: "Show archived",
-      pinned: "📌 Pinned", pin: "📌 Pin", edit: "Edit", unarchive: "Unarchive", archive: "Archive",
-      confirmDelete: "Confirm delete?", del: "Delete", cancel: "Cancel",
+      pinned: "Unpin", pin: "Pin", edit: "Edit", unarchive: "Unarchive", archive: "Archive",
+      confirmDelete: "Delete permanently", del: "Delete", cancel: "Cancel",
       titlePlaceholder: "e.g. Driving test, Marathon, Moved to Tokyo",
-      categoryPlaceholder: "Work, Personal, Health…", notePlaceholder: "Note (optional)",
+      categoryPlaceholder: "Work, Personal, Health…", notePlaceholder: "",
       needTitle: "Please enter a title", needDate: "Please pick a date",
       formNew: "New D-Day", formEdit: "Edit \u201c{t}\u201d",
       fTitle: "Title", fDate: "Date", fTime: "Time (optional, defaults to 00:00)", fTz: "Time zone (IANA)",
-      fCategory: "Category (optional)", fNote: "Note", fPin: "📌 Pin as the main widget item (unpins the current one)",
+      fCategory: "Category (optional)", fNote: "Note (optional)", fPin: "Pin to top (replaces the current pin)",
       ddayHint: "Future dates count down (D-N), today is D-Day, and past dates automatically become milestones (D+N).",
       create: "Create", save: "Save",
       year: "{n} year", years: "{n} years", month: "{n} month", months: "{n} months",
@@ -301,24 +295,24 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
       genericError: "發生錯誤", actionFailed: "操作失敗",
       dismiss: "關閉", loading: "載入中…", openInHost: "請在支援 MCP Apps 的客戶端中開啟此卡片。",
       showPinnedOnly: "只看主倒數", noPinnedTitle: "尚未釘選主項目",
-      noPinnedHint: "在下方項目按「📌 釘選」即可顯示在最上方",
+      noPinnedHint: "釘選一個項目即可顯示在這裡。",
       allDdays: "全部 D-Day", newDday: "+ 新增 D-Day", emptyCategory: "這個分類沒有項目",
-      emptyAll: "還沒有任何項目，按「+ 新增 D-Day」開始吧！",
-      compactHint: "共有 {items}，到完整列表按「📌 釘選」即可顯示在這裡",
-      compactEmpty: "還沒有任何項目，先到完整列表新增一個吧",
+      emptyAll: "還沒有任何 D-Day。",
+      compactHint: "共有 {items}，釘選一個即可顯示在這裡。",
+      compactEmpty: "還沒有任何 D-Day。",
       viewAll: "查看全部", showAll: "展開全部", showAllN: "展開全部（{n}）",
-      heroTag: "📌 主倒數",
+      heroTag: "已釘選",
       phaseCountdown: "倒數", phaseToday: "今天", phaseMilestone: "里程碑",
-      tagPinned: "📌 主倒數", tagMilestone: "★ 里程碑", tagArchived: "已封存",
+      tagPinned: "已釘選", tagArchived: "已封存",
       all: "全部", hideArchived: "隱藏已封存", showArchived: "顯示已封存",
-      pinned: "📌 已釘選", pin: "📌 釘選", edit: "編輯", unarchive: "取消封存", archive: "封存",
-      confirmDelete: "確定刪除？", del: "刪除", cancel: "取消",
+      pinned: "取消釘選", pin: "釘選", edit: "編輯", unarchive: "取消封存", archive: "封存",
+      confirmDelete: "永久刪除", del: "刪除", cancel: "取消",
       titlePlaceholder: "例如：駕照路考、半程馬拉松、搬到台北",
-      categoryPlaceholder: "工作、生活、健康…", notePlaceholder: "備註（可選）",
+      categoryPlaceholder: "工作、生活、健康…", notePlaceholder: "",
       needTitle: "請輸入標題", needDate: "請選擇日期",
       formNew: "新增 D-Day", formEdit: "編輯「{t}」",
       fTitle: "標題", fDate: "日期", fTime: "時間（可選，未填為 00:00）", fTz: "時區（IANA）",
-      fCategory: "分類（可選）", fNote: "備註", fPin: "📌 釘選為主項目（會取消原本的釘選）",
+      fCategory: "分類（可選）", fNote: "備註（可選）", fPin: "釘選到最上方（取代目前的釘選）",
       ddayHint: "未來日期倒數（D-N），當天為 D-Day，過去的日期自動成為里程碑（D+N）。",
       create: "新增", save: "儲存",
       year: "{n} 年", years: "{n} 年", month: "{n} 個月", months: "{n} 個月",
@@ -434,7 +428,6 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
     var base = t("date", { y: p.year, mn: t("monthNames")[p.month - 1], d: p.day, w: t("weekdays")[wd] });
     return it.target_time ? base + " " + it.target_time : base;
   }
-  var PHASE_CLASS = { countdown: "down", today: "today", milestone: "up" };
 
   // ---------- DOM helpers ----------
   function h(tag, attrs) {
@@ -538,12 +531,12 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
         h("div", { text: t("noPinnedTitle") }),
         h("div", { class: "hint", text: total ? t("compactHint", { items: count(total, "item", "items") }) : t("compactEmpty") }),
         h("div", { class: "compact-actions" },
-          h("button", { class: "btn", disabled: state.busy, onclick: function () { setPinnedOnly(false); } }, t("viewAll"))));
+          h("button", { class: "link-btn", disabled: state.busy, onclick: function () { setPinnedOnly(false); } }, t("viewAll"))));
     }
     var wrap = h("div", { class: "compact-card" }, renderHero(pinned));
     var more = state.data.total_count > 1 ? t("showAllN", { n: state.data.total_count }) : t("showAll");
     wrap.appendChild(h("div", { class: "compact-actions" },
-      h("button", { class: "btn", disabled: state.busy, onclick: function () { setPinnedOnly(false); } }, more)));
+      h("button", { class: "link-btn", disabled: state.busy, onclick: function () { setPinnedOnly(false); } }, more)));
     return wrap;
   }
 
@@ -562,7 +555,7 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
       if (st.phase !== lastPhase) {
         lastPhase = st.phase;
         countWrap.textContent = "";
-        countWrap.appendChild(h("div", { class: "hero-label " + PHASE_CLASS[st.phase], text: t(PHASE_TEXT[st.phase]) }));
+        if (st.phase === "today") countWrap.appendChild(h("div", { class: "hero-label today", text: t("phaseToday") }));
         countWrap.appendChild(h("div", { class: "hero-days" },
           h("span", { class: "big num" + (st.phase === "milestone" ? " up" : ""), "data-k": "label" })));
         countWrap.appendChild(h("div", { class: "hero-sub num", "data-k": "sub" }));
@@ -602,14 +595,12 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
       if (st.phase !== lastPhase) {
         lastPhase = st.phase;
         count.textContent = "";
-        count.appendChild(h("div", { class: "pre " + PHASE_CLASS[st.phase], text: t(PHASE_TEXT[st.phase]) }));
-        count.appendChild(h("div", { class: "days num" + (st.phase === "milestone" ? " up" : ""), "data-k": "d" }));
+        if (st.phase === "today") count.appendChild(h("div", { class: "pre", text: t("phaseToday") }));
+        count.appendChild(h("div", { class: "days num" + (st.phase === "today" ? " today" : ""), "data-k": "d" }));
         count.appendChild(h("div", { class: "sub num", "data-k": "s" }));
-        card.className = "card" + (it.pinned ? " pinned" : "") + (st.phase === "milestone" ? " up" : "") + (it.archived ? " archived" : "");
         tagWrap.textContent = "";
         append(tagWrap, [
           it.pinned ? h("span", { class: "tag pin", text: t("tagPinned") }) : null,
-          st.phase === "milestone" ? h("span", { class: "tag up", text: t("tagMilestone") }) : null,
           it.category ? h("span", { class: "tag cat", text: it.category }) : null,
           it.archived ? h("span", { class: "tag arch", text: t("tagArchived") }) : null
         ]);
@@ -634,7 +625,7 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
     var confirming = state.confirmDelete === it.id;
     return h("div", { class: "actions" },
       it.archived ? null : h("button", {
-        class: "btn" + (it.pinned ? " pin-on" : ""), disabled: state.busy,
+        class: "btn", disabled: state.busy,
         onclick: function () { act(function () { return callTool("update_milestone", { id: it.id, pinned: !it.pinned }); }); }
       }, it.pinned ? t("pinned") : t("pin")),
       h("button", { class: "btn", disabled: state.busy, onclick: function () { state.editing = it.id; state.confirmDelete = null; render(); } }, t("edit")),
