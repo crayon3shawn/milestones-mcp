@@ -1,12 +1,12 @@
 # Milestones MCP App
 
-[![CI](https://github.com/crayon3shawn/milestones-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/crayon3shawn/milestones-mcp/actions/workflows/ci.yml) [![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](LICENSE) [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020.svg?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/) [![Works with Grok](https://img.shields.io/badge/Works%20with-Grok-000000.svg)](#use-it-with-grok)
+[![CI](https://github.com/crayon3shawn/milestones-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/crayon3shawn/milestones-mcp/actions/workflows/ci.yml) [![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](LICENSE) [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020.svg?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/) [![Tests: 96 passing](https://img.shields.io/badge/Tests-96%20passing-brightgreen.svg)](#checks) [![Works with Grok](https://img.shields.io/badge/Works%20with-Grok-000000.svg)](#use-it-with-grok)
 
-A remote **MCP server + interactive MCP App** for countdowns, count-ups and milestone checklists, running on **Cloudflare Workers + D1** — with a ready-to-run **Grok agent**.
+A remote **MCP server + interactive MCP App** for tracking **D-Day** dates, running on **Cloudflare Workers + D1** — with a ready-to-run **Grok agent**.
 
-Ask *"how many days until my half marathon?"* and the assistant answers from live data. In an MCP Apps-capable client it also renders a card with a giant day counter, a ticking `HH:MM:SS` clock and checkable milestone steps.
+Every item is a single date node: future dates are **countdowns** (`D-78`), today is **`D-Day`**, and once the date passes the item automatically becomes a **milestone** (`D+12`). Ask *"how many days until my half marathon?"* and the assistant answers from live data. In an MCP Apps-capable client it also renders a card with a giant `D-N` label, a ticking remaining-time clock and a list of all your D-Days.
 
-> **繁體中文摘要：** 架在 Cloudflare Workers + D1 上的 MCP server 與 MCP App，管理倒數、正數累計與里程碑子步驟，並附 Grok（xAI）agent 範例。卡片介面支援英文與繁體中文（依客戶端語系自動切換）。
+> **繁體中文摘要：** 架在 Cloudflare Workers + D1 上的 MCP server 與 MCP App，以單一日期節點管理 D-Day：未來日期倒數（D-N）、當天為 D-Day、過去日期自動成為里程碑（D+N），並附 Grok（xAI）agent 範例。卡片預設英文，並支援繁體中文（依客戶端語系自動切換）。
 
 ![Milestones MCP card (synthetic sample data)](docs/demo.png)
 
@@ -21,14 +21,13 @@ Countdowns are a tiny problem, but a good test bed for what a modern MCP server 
 
 ## Features
 
-- **Countdown**: time left until a future date (days + live `HH:MM:SS`).
-- **Count-up**: time since a past date, in calendar years / months / days.
-- **Auto mode**: counts down, then switches to count-up once the date passes.
+- **D-Day model**: one uniform item type: `D-N` before the date, `D-Day` on the day, `D+N` after (no modes to choose).
+- **Calendar-accurate**: the day count is the calendar-date difference in the item's own time zone, not `floor(ms / 86400000)`.
+- **Live card**: countdowns tick (`5d 14:38:11 left`); milestones show elapsed calendar time (`1 year 6 months · 3 days ago`).
 - **Pinned item**: one per user, shown as the hero of the card; `pinned_only: true` returns just that item.
-- **Milestone steps**: sub-tasks with `2/4 done` progress, toggleable from the card.
 - **Categories & archive**: archived items are hidden by default.
 - **Time-zone aware**: an IANA zone per item (default `UTC`, set `DEFAULT_TIMEZONE`).
-- **i18n card**: English and 繁體中文, picked from the host's `hostContext.locale` (falls back to the browser language).
+- **i18n card**: English by default, plus 繁體中文, picked from the host's `hostContext.locale` (falls back to the browser language).
 
 ## Use it with Grok
 
@@ -99,8 +98,8 @@ src/
   auth.ts     API key verification (SHA-256, throttled last_used_at, secret fallback)
   server.ts   MCP tools, zod validation, sanitized errors, ui:// resource
   db.ts       D1 data access (user isolation, transactional pinning)
-  time.ts     Countdown / count-up / calendar-month math (IANA time zones)
-  ui.ts       Interactive card (en / zh-TW)
+  time.ts     D-Day / calendar-date math (IANA time zones)
+  ui.ts       Interactive card (English default, zh-TW; live status mirrors time.ts)
   grok.ts     Grok helpers: tool conversion, function-calling loop, remote MCP request
 examples/     grok-agent.ts
 migrations/   D1 schema
@@ -112,13 +111,21 @@ test/         node:test, using node:sqlite as a D1 stand-in with the real migrat
 
 | Tool | Description | Key params |
 | --- | --- | --- |
-| `list_milestones` | List items as an interactive card + `structuredContent` (computed mode, time left/elapsed, steps, progress) | `include_archived?`, `category?`, `pinned_only?` |
-| `create_milestone` | Create an item | `title`, `target_date` (`YYYY-MM-DD`), `target_time?` (`HH:MM`), `mode?` (`auto`\|`countdown`\|`countup`), `timezone?`, `note?`, `category?`, `pinned?` |
+| `list_milestones` | List items as an interactive card + `structuredContent` (`phase`, `day_delta`, `dday_label`, remaining/elapsed time) | `include_archived?`, `category?`, `pinned_only?` (default `false`) |
+| `create_milestone` | Create a D-Day item | `title`, `target_date` (`YYYY-MM-DD`), `target_time?` (`HH:MM`), `timezone?`, `note?`, `category?`, `pinned?` |
 | `update_milestone` | Update fields, pin/unpin, archive/unarchive (`null` clears optional fields) | `id`, any field, `pinned?`, `archived?` |
-| `delete_milestone` | Delete an item and its steps | `id` |
-| `add_milestone_step` | Add a sub-step | `milestone_id`, `title`, `due_date?`, `sort_order?`, `done?` |
-| `toggle_milestone_step` | Toggle (or set) a step's done state | `step_id`, `done?` |
-| `delete_milestone_step` | Delete a step | `step_id` |
+| `delete_milestone` | Permanently delete an item | `id` |
+
+Each item's `status` contains:
+
+| Field | Meaning |
+| --- | --- |
+| `day_delta` | Signed calendar-date difference `target_date − today` in the item's time zone: **positive = future**, `0` = today, **negative = past** |
+| `dday_label` | `D-78`, `D-Day` or `D+12` |
+| `phase` | `countdown` (future), `today`, or `milestone` (past) |
+| `remaining` / `elapsed` | Live time left until the target instant (countdowns) / calendar years-months-days since the date (milestones) |
+
+**`pinned_only` compact mode:** returns only the pinned, non-archived item (`count` 0 or 1) plus `pinned_only: true` and `total_count`; `include_archived`/`category` are ignored. The card shows just the hero counter with a "Show all" button.
 
 Pinning is enforced by a D1 batch transaction plus a partial unique index on `(user_id) WHERE pinned = 1`.
 
@@ -148,26 +155,36 @@ curl http://localhost:8787/mcp \
 
 1. `npx wrangler login`
 2. `npx wrangler d1 create milestones-mcp`, then replace the placeholder `database_id` in `wrangler.toml`.
-3. `npm run db:migrate:remote`
+3. `npm run db:migrate:remote` *(fresh install; existing databases: see "Upgrading" below)*
 4. `npm run key:new -- owner my-laptop --remote --apply` (the raw `msk_...` key is shown **once**).
 5. *(Optional)* set `DEFAULT_TIMEZONE` in `wrangler.toml`, or run `npx wrangler secret put API_KEY` for single-user mode.
 6. `npm run deploy`
 7. Add the remote MCP server `https://milestones-mcp.<subdomain>.workers.dev/mcp` to your client with the header `Authorization: Bearer <key>`, or use it from Grok as shown above.
+
+### Upgrading from the steps version (migration `0002_drop_steps.sql`)
+
+The steps/checklist feature has been removed and `0002_drop_steps.sql` drops the `milestone_steps` table. Order matters:
+
+1. **Deploy the Worker first** (`npm run deploy`) so no running code reads `milestone_steps` anymore.
+2. **Then** apply the migration: `npm run db:migrate:remote`.
+
+The `milestones` table is not rebuilt; its legacy `mode` column is kept but ignored. (Fresh installs can simply run step 3 above before deploying.)
 
 To revoke a key, run the `UPDATE api_keys SET revoked_at …` command that `key:new` prints.
 
 ### Checks
 
 ```bash
-npm run check        # typecheck + Biome lint + tests (what CI runs)
+npm run check        # typecheck + Biome lint + 96 tests (what CI runs)
 npm run deploy:dry   # bundle only, no upload
 ```
 
 ## Date & time rules
 
 - Dates are stored as `YYYY-MM-DD` with an optional `HH:MM` (defaults to 00:00), in the item's time zone.
+- `day_delta` compares **calendar dates** in the item's time zone, so the label flips exactly at local midnight and DST days count as one day.
 - "X years Y months" uses **calendar months** and clamps month-ends (Jan 31 + 1 month = Feb 28/29).
-- `countdown` items show "expired" after the target; `auto` items flip to count-up.
+- The card's live calculation (`src/ui.ts`) mirrors `src/time.ts`; a parity test (`test/ui.test.ts`) keeps them in sync.
 
 ## License
 

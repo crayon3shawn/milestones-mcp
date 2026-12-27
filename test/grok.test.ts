@@ -62,13 +62,13 @@ describe("toGrokTools", () => {
   test("把 MCP 工具轉成 Responses API 的扁平 function tool", async () => {
     const { tools } = await mcpEnv();
     const grokTools = toGrokTools(tools);
-    assert.equal(grokTools.length, 7);
+    assert.equal(grokTools.length, 4);
     const create = grokTools.find((t) => t.name === "create_milestone")!;
     assert.equal(create.type, "function");
     assert.equal((create.parameters as any).type, "object");
     assert.ok((create.parameters as any).properties.target_date);
     assert.deepEqual((create.parameters as any).required.sort(), ["target_date", "title"]);
-    assert.match(create.description!, /countdown/);
+    assert.match(create.description!, /D-Day/);
   });
 });
 
@@ -114,7 +114,7 @@ describe("runGrokAgent", () => {
     assert.equal(requests[0].url, "https://xai.example/v1/responses");
     assert.equal(requests[0].headers.authorization, "Bearer xai-test");
     assert.equal(requests[0].body.model, "grok-4.7");
-    assert.equal(requests[0].body.tools.length, 7);
+    assert.equal(requests[0].body.tools.length, 4);
     assert.equal(requests[1].body.previous_response_id, "resp_1");
     assert.deepEqual(requests[1].body.input[0].type, "function_call_output");
     assert.equal(requests[1].body.input[0].call_id, "call_a");
@@ -166,7 +166,7 @@ describe("remote MCP request", () => {
       type: "mcp",
       server_url: "https://m.example/mcp",
       server_label: "milestones",
-      server_description: "Countdowns, count-ups and milestone checklists",
+      server_description: "D-Day countdowns (D-N) and milestones (D+N)",
       authorization: "msk_x",
     });
   });

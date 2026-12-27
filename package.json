@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Remote MCP server + interactive MCP App for countdowns, count-ups and milestone checklists (Cloudflare Workers + D1), with a Grok agent example",
+  "description": "D-Day countdown & milestone MCP App: future dates count down (D-N), past dates become milestones (D+N). Cloudflare Workers + D1, with a Grok agent example.",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",

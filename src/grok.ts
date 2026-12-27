@@ -17,7 +17,7 @@ export const DEFAULT_GROK_MODEL = "grok-4.7";
 export const DEFAULT_XAI_BASE_URL = "https://api.grok.com/v1";
 
 export const DEFAULT_INSTRUCTIONS =
-  "You manage the user's countdowns, count-ups and milestone checklists through the provided tools. " +
+  "You manage the user's D-Day countdowns and milestones (future dates count down as D-N, past dates count up as D+N) through the provided tools. " +
   "Dates are YYYY-MM-DD. Prefer list_milestones (pinned_only: true for the main countdown) before answering " +
   "questions about remaining time, and confirm what you changed after creating or updating items.";
 
@@ -65,7 +65,7 @@ export function buildRemoteMcpRequest(opts: {
         type: "mcp",
         server_url: opts.serverUrl,
         server_label: "milestones",
-        server_description: "Countdowns, count-ups and milestone checklists",
+        server_description: "D-Day countdowns (D-N) and milestones (D+N)",
         authorization: opts.apiKey,
       },
     ],

@@ -5,18 +5,14 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import {
-  addStep,
   createMilestone,
   deleteMilestone,
-  deleteStep,
   listCategories,
   listMilestones,
   NotFoundError,
-  toggleStep,
   ValidationError,
   updateMilestone,
-  type MilestoneWithSteps,
-  type StepRow,
+  type MilestoneRow,
 } from "./db.ts";
 import pkg from "../package.json" with { type: "json" };
 import { APP_HTML } from "./ui.ts";
@@ -27,7 +23,6 @@ import {
   parseDate,
   parseTime,
   type MilestoneStatus,
-  type Mode,
 } from "./time.ts";
 
 export const SERVER_NAME = "milestones-mcp";
@@ -55,23 +50,22 @@ export interface ServerOptions {
 // ---------- Validation schemas ----------
 
 const idSchema = (label: string) =>
-  z.number({ error: `${label} must be a positive integer` }).int(`${label} must be a positive integer`).positive(`${label} must be a positive integer`);
+  z
+    .number({ error: `${label} must be a positive integer` })
+    .int(`${label} must be a positive integer`)
+    .positive(`${label} must be a positive integer`);
 
 const dateSchema = z
-  .string({ error: "date must be a YYYY-MM-DD string" })
-  .refine((v) => parseDate(v) !== null, { message: "date must be a valid YYYY-MM-DD, e.g. 2027-08-08" });
+  .string({ error: "date must be a string in YYYY-MM-DD format" })
+  .refine((v) => parseDate(v) !== null, { message: "date must be a valid YYYY-MM-DD date, e.g. 2027-08-08" });
 
 const timeSchema = z
-  .string({ error: "time must be an HH:MM string" })
-  .refine((v) => parseTime(v) !== null, { message: "time must be HH:MM (24-hour), e.g. 09:30" });
+  .string({ error: "time must be a string in HH:MM format" })
+  .refine((v) => parseTime(v) !== null, { message: "time must be HH:MM (24-hour clock), e.g. 09:30" });
 
 const tzSchema = z
   .string({ error: "timezone must be a string" })
   .refine((v) => isValidTimeZone(v), { message: "timezone must be a valid IANA time zone, e.g. Europe/London" });
-
-const modeSchema = z.enum(["countdown", "countup", "auto"], {
-  error: "mode must be countdown, countup or auto",
-});
 
 const titleSchema = z
   .string({ error: "title must be a string" })
@@ -84,21 +78,11 @@ const categorySchema = z.string().trim().max(50, "category must be at most 50 ch
 
 // ---------- Output shapes ----------
 
-export interface StepView {
-  id: number;
-  milestone_id: number;
-  title: string;
-  done: boolean;
-  due_date: string | null;
-  sort_order: number;
-}
-
 export interface MilestoneView {
   id: number;
   title: string;
   target_date: string;
   target_time: string | null;
-  mode: Mode;
   timezone: string;
   note: string | null;
   category: string | null;
@@ -107,30 +91,14 @@ export interface MilestoneView {
   created_at: string;
   updated_at: string;
   status: MilestoneStatus;
-  steps: StepView[];
-  progress: { done: number; total: number; text: string } | null;
 }
 
-export function toStepView(s: StepRow): StepView {
-  return {
-    id: s.id,
-    milestone_id: s.milestone_id,
-    title: s.title,
-    done: !!s.done,
-    due_date: s.due_date,
-    sort_order: s.sort_order,
-  };
-}
-
-export function toMilestoneView(m: MilestoneWithSteps, nowMs: number): MilestoneView {
-  const steps = m.steps.map(toStepView);
-  const done = steps.filter((s) => s.done).length;
+export function toMilestoneView(m: MilestoneRow, nowMs: number): MilestoneView {
   return {
     id: m.id,
     title: m.title,
     target_date: m.target_date,
     target_time: m.target_time,
-    mode: m.mode,
     timezone: m.timezone,
     note: m.note,
     category: m.category,
@@ -139,15 +107,12 @@ export function toMilestoneView(m: MilestoneWithSteps, nowMs: number): Milestone
     created_at: m.created_at,
     updated_at: m.updated_at,
     status: computeStatus(m, nowMs),
-    steps,
-    progress: steps.length ? { done, total: steps.length, text: `${done}/${steps.length} done` } : null,
   };
 }
 
 function describe(v: MilestoneView): string {
   const parts = [`${v.pinned ? "📌 " : ""}#${v.id} ${v.title}`, v.status.date_text, v.status.summary];
   if (v.category) parts.push(`category: ${v.category}`);
-  if (v.progress) parts.push(`steps ${v.progress.text}`);
   if (v.archived) parts.push("archived");
   return parts.join(" | ");
 }
@@ -195,7 +160,7 @@ export interface ListData {
 
 export type PinnedOnlyData = ListData & { pinned_only: true; total_count: number };
 
-/** Compact mode: keep only the pinned (non-archived) item; empty when nothing is pinned. */
+/** Compact mode: keep only the pinned (non-archived) item; milestones is empty when nothing is pinned. */
 export function toPinnedOnly(data: ListData): PinnedOnlyData {
   const pinned = data.milestones.find((m) => m.pinned && !m.archived) ?? null;
   return {
@@ -212,8 +177,8 @@ export function pinnedOnlyText(data: PinnedOnlyData): string {
   const pinned = data.milestones[0];
   if (pinned) return `Pinned item:\n${describe(pinned)}`;
   return data.total_count
-    ? `No item is pinned (${data.total_count} items in total). Pin one with update_milestone { pinned: true }, or list everything without pinned_only.`
-    : "No item is pinned and there are no items yet.";
+    ? `No item is pinned yet (${data.total_count} item${data.total_count === 1 ? "" : "s"} in total). Use update_milestone with pinned: true, or list all items instead.`
+    : "No item is pinned yet, and there are no items.";
 }
 
 export function createServer(opts: ServerOptions): McpServer {
@@ -228,8 +193,8 @@ export function createServer(opts: ServerOptions): McpServer {
     "milestones-app",
     UI_URI,
     {
-      title: "Milestones",
-      description: "Interactive card for countdowns, count-ups and milestone checklists",
+      title: "D-Day Countdowns & Milestones",
+      description: "Interactive card for D-Day countdowns (D-N) and milestones (D+N)",
       mimeType: UI_MIME,
       _meta: { ui: UI_META },
     },
@@ -259,17 +224,19 @@ export function createServer(opts: ServerOptions): McpServer {
   server.registerTool(
     "list_milestones",
     {
-      title: "List milestones",
+      title: "List D-Day items",
       description:
-        "List the user's countdown / count-up items as an interactive card, with computed time remaining or elapsed, milestone steps and progress. Archived items are excluded by default. " +
-        "When the user only cares about their main countdown (e.g. \"how many days until my exam?\"), pass pinned_only: true to return just the pinned item as a compact card; if nothing is pinned only a hint is returned, not the whole list.",
+        "List the user's D-Day date nodes as an interactive card. Each item is labelled by calendar-date difference in its time zone: " +
+        "future dates are countdowns (D-N), today is D-Day, past dates are milestones (D+N). Archived items are excluded by default. " +
+        "When the user only wants their main countdown / compact view (e.g. \"how many days until my main D-Day?\"), pass pinned_only: true " +
+        "to return just the pinned item as a compact card; if nothing is pinned, only a hint is returned (no full list).",
       inputSchema: {
         include_archived: z.boolean({ error: "include_archived must be true or false" }).optional(),
         category: categorySchema.optional(),
         pinned_only: z
           .boolean({ error: "pinned_only must be true or false" })
           .optional()
-          .describe("Default false. When true, return only the pinned item (compact card) and ignore include_archived and category"),
+          .describe("Default false. When true, return only the pinned item (compact card); include_archived and category are ignored"),
       },
       annotations: { readOnlyHint: true },
       _meta: TOOL_UI_META,
@@ -282,7 +249,7 @@ export function createServer(opts: ServerOptions): McpServer {
         }
         const data = await buildList(!!include_archived, category);
         const lines = data.milestones.map(describe);
-        const text = lines.length ? `${lines.length} item(s):\n${lines.join("\n")}` : "There are no items yet.";
+        const text = lines.length ? `${lines.length} item${lines.length === 1 ? "" : "s"}:\n${lines.join("\n")}` : "No items yet.";
         return ok(text, data as unknown as Record<string, unknown>);
       } catch (err) {
         return errorResult(err);
@@ -293,18 +260,17 @@ export function createServer(opts: ServerOptions): McpServer {
   server.registerTool(
     "create_milestone",
     {
-      title: "Create milestone",
+      title: "Create D-Day item",
       description:
-        "Create a countdown / count-up item. mode: countdown (time left until a future date), countup (time elapsed since a past date), auto (counts down, then switches to count-up once the date passes).",
+        "Create a D-Day date node. A future date counts down (D-N), today is D-Day, and once the date passes it automatically becomes a milestone (D+N).",
       inputSchema: {
         title: titleSchema,
-        target_date: dateSchema.describe("Target or start date, YYYY-MM-DD"),
-        target_time: timeSchema.optional().describe("Optional time HH:MM; defaults to 00:00"),
-        mode: modeSchema.optional().describe("Default auto"),
+        target_date: dateSchema.describe("Target date YYYY-MM-DD"),
+        target_time: timeSchema.optional().describe("Optional time HH:MM (defaults to 00:00)"),
         timezone: tzSchema.optional().describe(`IANA time zone, default ${defaultTz}`),
         note: noteSchema.optional(),
-        category: categorySchema.optional().describe("Category, e.g. Work, Personal, Health, Travel"),
-        pinned: z.boolean({ error: "pinned must be true or false" }).optional().describe("Pin as the hero item (unpins the previous one)"),
+        category: categorySchema.optional().describe("Category, e.g. Visa, License, Life, Benefits"),
+        pinned: z.boolean({ error: "pinned must be true or false" }).optional().describe("Pin as the main widget item (unpins the previous one)"),
       },
     },
     async (args) => {
@@ -313,7 +279,6 @@ export function createServer(opts: ServerOptions): McpServer {
           title: args.title,
           target_date: args.target_date,
           target_time: args.target_time ?? null,
-          mode: args.mode ?? "auto",
           timezone: args.timezone ?? defaultTz,
           note: blankToNull(args.note) ?? null,
           category: blankToNull(args.category) ?? null,
@@ -330,7 +295,7 @@ export function createServer(opts: ServerOptions): McpServer {
   server.registerTool(
     "update_milestone",
     {
-      title: "Update milestone",
+      title: "Update D-Day item",
       description:
         "Update an item's fields; also used to pin/unpin (pinned) and archive/unarchive (archived). Pass null or an empty string to clear target_time, note or category.",
       inputSchema: {
@@ -338,7 +303,6 @@ export function createServer(opts: ServerOptions): McpServer {
         title: titleSchema.optional(),
         target_date: dateSchema.optional(),
         target_time: z.union([timeSchema, z.literal(""), z.null()]).optional(),
-        mode: modeSchema.optional(),
         timezone: tzSchema.optional(),
         note: z.union([noteSchema, z.null()]).optional(),
         category: z.union([categorySchema, z.null()]).optional(),
@@ -355,7 +319,6 @@ export function createServer(opts: ServerOptions): McpServer {
           title: patch.title,
           target_date: patch.target_date,
           target_time: blankToNull(patch.target_time),
-          mode: patch.mode,
           timezone: patch.timezone,
           note: blankToNull(patch.note),
           category: blankToNull(patch.category),
@@ -373,8 +336,8 @@ export function createServer(opts: ServerOptions): McpServer {
   server.registerTool(
     "delete_milestone",
     {
-      title: "Delete milestone",
-      description: "Delete an item and all of its steps (cannot be undone). To just hide it, archive it with update_milestone instead.",
+      title: "Delete D-Day item",
+      description: "Permanently delete an item (cannot be undone). To hide it temporarily, archive it with update_milestone instead.",
       inputSchema: { id: idSchema("id") },
       annotations: { destructiveHint: true },
     },
@@ -382,67 +345,6 @@ export function createServer(opts: ServerOptions): McpServer {
       try {
         const row = await deleteMilestone(db, userId, id);
         return ok(`Deleted: #${row.id} ${row.title}`, { deleted_id: row.id });
-      } catch (err) {
-        return errorResult(err);
-      }
-    },
-  );
-
-  server.registerTool(
-    "add_milestone_step",
-    {
-      title: "Add milestone step",
-      description: "Add a sub-step to an item (e.g. book the exam, pay the fee, get a health check).",
-      inputSchema: {
-        milestone_id: idSchema("milestone_id"),
-        title: titleSchema,
-        due_date: dateSchema.optional(),
-        sort_order: z.number({ error: "sort_order must be an integer" }).int("sort_order must be an integer").optional(),
-        done: z.boolean({ error: "done must be true or false" }).optional(),
-      },
-    },
-    async ({ milestone_id, ...input }) => {
-      try {
-        const step = await addStep(db, userId, milestone_id, input);
-        return ok(`Added step: #${step.id} ${step.title}`, { step: toStepView(step) });
-      } catch (err) {
-        return errorResult(err);
-      }
-    },
-  );
-
-  server.registerTool(
-    "toggle_milestone_step",
-    {
-      title: "Toggle milestone step",
-      description: "Toggle a step's done state; pass done to set it explicitly.",
-      inputSchema: {
-        step_id: idSchema("step_id"),
-        done: z.boolean({ error: "done must be true or false" }).optional(),
-      },
-    },
-    async ({ step_id, done }) => {
-      try {
-        const step = await toggleStep(db, userId, step_id, done);
-        return ok(`Step "${step.title}" marked ${step.done ? "done" : "not done"}`, { step: toStepView(step) });
-      } catch (err) {
-        return errorResult(err);
-      }
-    },
-  );
-
-  server.registerTool(
-    "delete_milestone_step",
-    {
-      title: "Delete milestone step",
-      description: "Delete a sub-step.",
-      inputSchema: { step_id: idSchema("step_id") },
-      annotations: { destructiveHint: true },
-    },
-    async ({ step_id }) => {
-      try {
-        const step = await deleteStep(db, userId, step_id);
-        return ok(`Deleted step: #${step.id} ${step.title}`, { deleted_step_id: step.id });
       } catch (err) {
         return errorResult(err);
       }

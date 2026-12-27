@@ -1,7 +1,7 @@
 /**
- * API key 驗證：Authorization: Bearer <key> 或 x-api-key。
- * key 先做 SHA-256，再到 D1 api_keys 查詢未撤銷的 key_hash；
- * 另可用 API_KEY Workers secret 作為單人模式 fallback（對應 SINGLE_USER_ID）。
+ * API key verification: Authorization: Bearer <key> or x-api-key.
+ * The key is SHA-256 hashed and looked up as a non-revoked key_hash in D1 api_keys;
+ * an API_KEY Workers secret can serve as a single-user fallback (maps to SINGLE_USER_ID).
  */
 import { ensureUser } from "./db.ts";
 
@@ -24,7 +24,7 @@ export async function sha256Hex(value: string): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** 長度相同時逐字元比較，不提早中斷。 */
+/** Compare every character without early exit (constant time for equal lengths). */
 export function constantTimeEqual(a: string, b: string): boolean {
   let diff = a.length ^ b.length;
   const len = Math.max(a.length, b.length);

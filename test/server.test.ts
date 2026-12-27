@@ -1,18 +1,18 @@
 /**
- * server.ts 的純函式：pinned_only 精簡模式。
+ * Pure functions in server.ts: views and pinned_only compact mode.
  */
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { pinnedOnlyText, toMilestoneView, toPinnedOnly, type ListData } from "../src/server.ts";
-import type { MilestoneWithSteps } from "../src/db.ts";
+import type { MilestoneRow } from "../src/db.ts";
 
 const NOW = Date.parse("2026-01-01T00:00:00Z");
 
-function row(id: number, over: Partial<MilestoneWithSteps> = {}): MilestoneWithSteps {
+function row(id: number, over: Partial<MilestoneRow> = {}): MilestoneRow {
   return {
     id,
     user_id: "alice",
-    title: `項目 ${id}`,
+    title: `Item ${id}`,
     target_date: "2099-08-08",
     target_time: null,
     mode: "auto",
@@ -23,12 +23,11 @@ function row(id: number, over: Partial<MilestoneWithSteps> = {}): MilestoneWithS
     archived: 0,
     created_at: "2026-01-01 00:00:00",
     updated_at: "2026-01-01 00:00:00",
-    steps: [],
     ...over,
-  } as MilestoneWithSteps;
+  };
 }
 
-function list(rows: MilestoneWithSteps[]): ListData {
+function list(rows: MilestoneRow[]): ListData {
   const milestones = rows.map((r) => toMilestoneView(r, NOW));
   const pinned = milestones.find((m) => m.pinned) ?? null;
   return {
@@ -36,31 +35,43 @@ function list(rows: MilestoneWithSteps[]): ListData {
     default_timezone: "Australia/Brisbane",
     include_archived: false,
     category: null,
-    categories: ["證照"],
+    categories: ["License"],
     pinned_id: pinned ? pinned.id : null,
     count: milestones.length,
     milestones,
   };
 }
 
+describe("toMilestoneView", () => {
+  test("exposes D-Day status and no mode / steps / progress", () => {
+    const v = toMilestoneView(row(1, { target_date: "2026-01-03" }), NOW); // Brisbane today = 2026-01-01
+    assert.equal(v.status.dday_label, "D-2");
+    assert.equal(v.status.day_delta, 2);
+    assert.equal(v.status.phase, "countdown");
+    for (const k of ["mode", "steps", "progress"]) assert.ok(!(k in v), k);
+  });
+
+  test("ignores the legacy mode column", () => {
+    const a = toMilestoneView(row(1, { target_date: "2025-12-01", mode: "countdown" }), NOW);
+    const b = toMilestoneView(row(2, { target_date: "2025-12-01", mode: "countup" }), NOW);
+    assert.equal(a.status.dday_label, "D+31");
+    assert.deepEqual(a.status, b.status);
+  });
+});
+
 describe("toPinnedOnly", () => {
-  test("有釘選：只保留釘選項目並標記 pinned_only", () => {
-    const steps = [
-      { id: 1, milestone_id: 2, title: "預約", done: 1, due_date: null, sort_order: 0, created_at: "", updated_at: "" },
-      { id: 2, milestone_id: 2, title: "體檢", done: 0, due_date: null, sort_order: 1, created_at: "", updated_at: "" },
-    ] as unknown as MilestoneWithSteps["steps"];
-    const data = toPinnedOnly(list([row(1), row(2, { pinned: 1, category: "證照", steps }), row(3)]));
+  test("with a pinned item: keeps only that item and sets pinned_only", () => {
+    const data = toPinnedOnly(list([row(1), row(2, { pinned: 1, category: "License" }), row(3)]));
     assert.equal(data.pinned_only, true);
     assert.equal(data.count, 1);
     assert.equal(data.total_count, 3);
     assert.equal(data.pinned_id, 2);
     assert.deepEqual(data.milestones.map((m) => m.id), [2]);
-    assert.deepEqual(data.milestones[0]!.progress, { done: 1, total: 2, text: "1/2 done" });
-    assert.deepEqual(data.categories, ["證照"]);
-    assert.match(pinnedOnlyText(data), /^Pinned item:\n📌 #2 項目 2/);
+    assert.deepEqual(data.categories, ["License"]);
+    assert.match(pinnedOnlyText(data), /^Pinned item:\n📌 #2 Item 2/);
   });
 
-  test("無釘選：milestones 為空，文字為友善提示且不列出清單", () => {
+  test("without a pinned item: empty milestones and a friendly hint, no list", () => {
     const data = toPinnedOnly(list([row(1), row(2)]));
     assert.equal(data.pinned_only, true);
     assert.equal(data.count, 0);
@@ -68,25 +79,25 @@ describe("toPinnedOnly", () => {
     assert.equal(data.pinned_id, null);
     assert.deepEqual(data.milestones, []);
     const text = pinnedOnlyText(data);
-    assert.match(text, /No item is pinned/);
+    assert.match(text, /No item is pinned yet/);
     assert.match(text, /2 items in total/);
-    assert.doesNotMatch(text, /項目 1|項目 2/);
+    assert.doesNotMatch(text, /Item 1|Item 2/);
   });
 
-  test("完全沒有項目", () => {
+  test("no items at all", () => {
     const data = toPinnedOnly(list([]));
     assert.equal(data.total_count, 0);
     assert.deepEqual(data.milestones, []);
-    assert.equal(pinnedOnlyText(data), "No item is pinned and there are no items yet.");
+    assert.equal(pinnedOnlyText(data), "No item is pinned yet, and there are no items.");
   });
 
-  test("已封存的釘選項目不算", () => {
+  test("an archived pinned item does not count", () => {
     const data = toPinnedOnly(list([row(1, { pinned: 1, archived: 1 }), row(2)]));
     assert.deepEqual(data.milestones, []);
     assert.equal(data.pinned_id, null);
   });
 
-  test("不修改原始資料", () => {
+  test("does not mutate the input", () => {
     const src = list([row(1, { pinned: 1 }), row(2)]);
     toPinnedOnly(src);
     assert.equal(src.count, 2);

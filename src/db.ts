@@ -1,7 +1,7 @@
 /**
- * D1 資料存取層。所有查詢都以已驗證的 user_id 隔離，SQL 一律使用 bind 參數。
+ * D1 data access. Every query is scoped to the authenticated user_id and uses bind parameters.
  */
-import { ValidationError, type Mode } from "./time.ts";
+import { ValidationError } from "./time.ts";
 
 export interface MilestoneRow {
   id: number;
@@ -9,7 +9,8 @@ export interface MilestoneRow {
   title: string;
   target_date: string;
   target_time: string | null;
-  mode: Mode;
+  /** Legacy column from 0001_init.sql; ignored by the D-Day model (always the DB default). */
+  mode?: string;
   timezone: string;
   note: string | null;
   category: string | null;
@@ -17,21 +18,6 @@ export interface MilestoneRow {
   archived: number;
   created_at: string;
   updated_at: string;
-}
-
-export interface StepRow {
-  id: number;
-  milestone_id: number;
-  title: string;
-  done: number;
-  due_date: string | null;
-  sort_order: number;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface MilestoneWithSteps extends MilestoneRow {
-  steps: StepRow[];
 }
 
 export { ValidationError };
@@ -47,7 +33,6 @@ export interface CreateMilestoneInput {
   title: string;
   target_date: string;
   target_time?: string | null;
-  mode: Mode;
   timezone: string;
   note?: string | null;
   category?: string | null;
@@ -58,7 +43,6 @@ export interface UpdateMilestoneInput {
   title?: string;
   target_date?: string;
   target_time?: string | null;
-  mode?: Mode;
   timezone?: string;
   note?: string | null;
   category?: string | null;
@@ -77,20 +61,15 @@ export async function ensureUser(db: D1Database, userId: string): Promise<void> 
   await db.prepare("INSERT OR IGNORE INTO users (id) VALUES (?)").bind(userId).run();
 }
 
-export async function getMilestone(db: D1Database, userId: string, id: number): Promise<MilestoneWithSteps | null> {
+export async function getMilestone(db: D1Database, userId: string, id: number): Promise<MilestoneRow | null> {
   const row = await db
     .prepare("SELECT * FROM milestones WHERE id = ? AND user_id = ?")
     .bind(id, userId)
     .first<MilestoneRow>();
-  if (!row) return null;
-  const steps = await db
-    .prepare("SELECT * FROM milestone_steps WHERE milestone_id = ? ORDER BY sort_order, id")
-    .bind(id)
-    .all<StepRow>();
-  return { ...row, steps: steps.results ?? [] };
+  return row ?? null;
 }
 
-async function requireMilestone(db: D1Database, userId: string, id: number): Promise<MilestoneWithSteps> {
+async function requireMilestone(db: D1Database, userId: string, id: number): Promise<MilestoneRow> {
   const m = await getMilestone(db, userId, id);
   if (!m) throw new NotFoundError(`Milestone #${id} not found`);
   return m;
@@ -100,7 +79,7 @@ export async function listMilestones(
   db: D1Database,
   userId: string,
   opts: ListOptions = {},
-): Promise<MilestoneWithSteps[]> {
+): Promise<MilestoneRow[]> {
   const where = ["user_id = ?"];
   const params: (string | number)[] = [userId];
   if (!opts.includeArchived) where.push("archived = 0");
@@ -115,25 +94,7 @@ export async function listMilestones(
     )
     .bind(...params)
     .all<MilestoneRow>();
-  const milestones = rows.results ?? [];
-  if (milestones.length === 0) return [];
-
-  const steps = await db
-    .prepare(
-      `SELECT s.* FROM milestone_steps s
-       JOIN milestones m ON m.id = s.milestone_id
-       WHERE m.user_id = ?
-       ORDER BY s.milestone_id, s.sort_order, s.id`,
-    )
-    .bind(userId)
-    .all<StepRow>();
-  const byMilestone = new Map<number, StepRow[]>();
-  for (const s of steps.results ?? []) {
-    const list = byMilestone.get(s.milestone_id) ?? [];
-    list.push(s);
-    byMilestone.set(s.milestone_id, list);
-  }
-  return milestones.map((m) => ({ ...m, steps: byMilestone.get(m.id) ?? [] }));
+  return rows.results ?? [];
 }
 
 export async function listCategories(db: D1Database, userId: string): Promise<string[]> {
@@ -146,7 +107,7 @@ export async function listCategories(db: D1Database, userId: string): Promise<st
   return (rows.results ?? []).map((r) => r.category);
 }
 
-/** 取消此使用者其他項目的釘選（只在目標項目屬於該使用者時生效）。 */
+/** Unpin this user's other items (only takes effect if the target item belongs to the user). */
 function unpinOthersStmt(db: D1Database, userId: string, keepId: number, ts: string): D1PreparedStatement {
   return db
     .prepare(
@@ -161,13 +122,13 @@ export async function createMilestone(
   db: D1Database,
   userId: string,
   input: CreateMilestoneInput,
-): Promise<MilestoneWithSteps> {
+): Promise<MilestoneRow> {
   const ts = nowIso();
   const inserted = await db
     .prepare(
       `INSERT INTO milestones
-         (user_id, title, target_date, target_time, mode, timezone, note, category, pinned, archived, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)
+         (user_id, title, target_date, target_time, timezone, note, category, pinned, archived, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)
        RETURNING id`,
     )
     .bind(
@@ -175,7 +136,6 @@ export async function createMilestone(
       input.title,
       input.target_date,
       input.target_time ?? null,
-      input.mode,
       input.timezone,
       input.note ?? null,
       input.category ?? null,
@@ -189,8 +149,8 @@ export async function createMilestone(
 }
 
 /**
- * 釘選／取消釘選。釘選時以 D1 batch（單一交易）先取消其他釘選再釘選目標，
- * 搭配 partial unique index 保證每個使用者最多一個釘選項目。
+ * Pin / unpin. Pinning runs a D1 batch (one transaction) that unpins the others first;
+ * together with a partial unique index this guarantees at most one pinned item per user.
  */
 export async function setPinned(db: D1Database, userId: string, id: number, pinned: boolean): Promise<void> {
   const ts = nowIso();
@@ -214,12 +174,12 @@ export async function updateMilestone(
   userId: string,
   id: number,
   patch: UpdateMilestoneInput,
-): Promise<MilestoneWithSteps> {
+): Promise<MilestoneRow> {
   await requireMilestone(db, userId, id);
   const ts = nowIso();
   const sets: string[] = [];
   const params: (string | number | null)[] = [];
-  const fields = ["title", "target_date", "target_time", "mode", "timezone", "note", "category"] as const;
+  const fields = ["title", "target_date", "target_time", "timezone", "note", "category"] as const;
   for (const f of fields) {
     if (patch[f] !== undefined) {
       sets.push(`${f} = ?`);
@@ -229,7 +189,7 @@ export async function updateMilestone(
   if (patch.archived !== undefined) {
     sets.push("archived = ?");
     params.push(patch.archived ? 1 : 0);
-    // 封存時一併取消釘選
+    // Archiving also unpins
     if (patch.archived && patch.pinned === undefined) sets.push("pinned = 0");
   }
   if (patch.pinned === false) sets.push("pinned = 0");
@@ -257,102 +217,8 @@ export async function updateMilestone(
   return requireMilestone(db, userId, id);
 }
 
-export async function deleteMilestone(db: D1Database, userId: string, id: number): Promise<MilestoneWithSteps> {
+export async function deleteMilestone(db: D1Database, userId: string, id: number): Promise<MilestoneRow> {
   const existing = await requireMilestone(db, userId, id);
-  await db.batch([
-    db
-      .prepare(
-        "DELETE FROM milestone_steps WHERE milestone_id = ? AND milestone_id IN (SELECT id FROM milestones WHERE user_id = ?)",
-      )
-      .bind(id, userId),
-    db.prepare("DELETE FROM milestones WHERE id = ? AND user_id = ?").bind(id, userId),
-  ]);
+  await db.prepare("DELETE FROM milestones WHERE id = ? AND user_id = ?").bind(id, userId).run();
   return existing;
-}
-
-export interface AddStepInput {
-  title: string;
-  due_date?: string | null;
-  sort_order?: number;
-  done?: boolean;
-}
-
-export async function addStep(
-  db: D1Database,
-  userId: string,
-  milestoneId: number,
-  input: AddStepInput,
-): Promise<StepRow> {
-  await requireMilestone(db, userId, milestoneId);
-  const ts = nowIso();
-  let sortOrder = input.sort_order;
-  if (sortOrder === undefined) {
-    const max = await db
-      .prepare("SELECT COALESCE(MAX(sort_order), -1) AS m FROM milestone_steps WHERE milestone_id = ?")
-      .bind(milestoneId)
-      .first<{ m: number }>();
-    sortOrder = (max?.m ?? -1) + 1;
-  }
-  const row = await db
-    .prepare(
-      `INSERT INTO milestone_steps (milestone_id, title, done, due_date, sort_order, created_at, updated_at)
-       SELECT ?, ?, ?, ?, ?, ?, ?
-       WHERE EXISTS (SELECT 1 FROM milestones WHERE id = ? AND user_id = ?)
-       RETURNING *`,
-    )
-    .bind(milestoneId, input.title, input.done ? 1 : 0, input.due_date ?? null, sortOrder, ts, ts, milestoneId, userId)
-    .first<StepRow>();
-  if (!row) throw new NotFoundError(`Milestone #${milestoneId} not found`);
-  await touchMilestone(db, userId, milestoneId, ts);
-  return row;
-}
-
-async function getOwnedStep(db: D1Database, userId: string, stepId: number): Promise<StepRow> {
-  const step = await db
-    .prepare(
-      `SELECT s.* FROM milestone_steps s
-       JOIN milestones m ON m.id = s.milestone_id
-       WHERE s.id = ? AND m.user_id = ?`,
-    )
-    .bind(stepId, userId)
-    .first<StepRow>();
-  if (!step) throw new NotFoundError(`Step #${stepId} not found`);
-  return step;
-}
-
-async function touchMilestone(db: D1Database, userId: string, milestoneId: number, ts: string): Promise<void> {
-  await db
-    .prepare("UPDATE milestones SET updated_at = ? WHERE id = ? AND user_id = ?")
-    .bind(ts, milestoneId, userId)
-    .run();
-}
-
-/** 切換步驟完成狀態；未指定 done 時反轉目前狀態。 */
-export async function toggleStep(db: D1Database, userId: string, stepId: number, done?: boolean): Promise<StepRow> {
-  const step = await getOwnedStep(db, userId, stepId);
-  const next = done === undefined ? (step.done ? 0 : 1) : done ? 1 : 0;
-  const ts = nowIso();
-  const row = await db
-    .prepare(
-      `UPDATE milestone_steps SET done = ?, updated_at = ?
-       WHERE id = ? AND milestone_id IN (SELECT id FROM milestones WHERE user_id = ?)
-       RETURNING *`,
-    )
-    .bind(next, ts, stepId, userId)
-    .first<StepRow>();
-  if (!row) throw new NotFoundError(`Step #${stepId} not found`);
-  await touchMilestone(db, userId, step.milestone_id, ts);
-  return row;
-}
-
-export async function deleteStep(db: D1Database, userId: string, stepId: number): Promise<StepRow> {
-  const step = await getOwnedStep(db, userId, stepId);
-  await db
-    .prepare(
-      "DELETE FROM milestone_steps WHERE id = ? AND milestone_id IN (SELECT id FROM milestones WHERE user_id = ?)",
-    )
-    .bind(stepId, userId)
-    .run();
-  await touchMilestone(db, userId, step.milestone_id, nowIso());
-  return step;
 }
