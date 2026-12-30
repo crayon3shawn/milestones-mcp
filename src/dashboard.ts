@@ -47,9 +47,10 @@ const PAGE = String.raw`<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="robots" content="noindex" />
 <title>D-Days</title>
+<script nonce="__NONCE__">try { if (localStorage.getItem("dd-theme") === "dark") document.documentElement.setAttribute("data-theme", "dark"); } catch (e) {}</script>
 <style nonce="__NONCE__">
   :root {
-    color-scheme: light dark;
+    color-scheme: light;
     --font: "Inter", "Inter var", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     --bg: #f7f5f1;          /* warm off-white page */
     --surface: #fbfaf7;     /* opaque card surface */
@@ -69,8 +70,8 @@ const PAGE = String.raw`<!DOCTYPE html>
     --drawer-w: min(440px, calc(100vw - 48px));
     --inset: 16px;
   }
-  @media (prefers-color-scheme: dark) {
-    :root {
+  :root[data-theme="dark"] {
+      color-scheme: dark;
       --bg: #141312; --surface: #1b1a18; --raised: #22211f;
       --line: #2f2d2a; --hair: #262422;
       --text: #f4f2ee; --muted: #a8a49c; --dim: #8a867f;
@@ -80,7 +81,6 @@ const PAGE = String.raw`<!DOCTYPE html>
       --pill-past-bg: #2a2826; --pill-past: #c9c5bd;
       --pill-arch-bg: #2e281f; --pill-arch: #d4c19f;
       --shadow-drawer: 0 2px 6px rgba(0, 0, 0, 0.3), 0 24px 64px rgba(0, 0, 0, 0.5);
-    }
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
@@ -90,7 +90,8 @@ const PAGE = String.raw`<!DOCTYPE html>
   :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 
   main { max-width: 960px; margin: 0 auto; padding: 32px 20px 48px; }
-  header.top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+  .theme { border: 1px solid var(--line); background: var(--raised); color: var(--text); border-radius: 999px; padding: 6px 12px; font-size: 13px; cursor: pointer; min-height: 36px; }
+  header.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
   h1 { font-size: 26px; font-weight: 750; letter-spacing: -0.02em; margin: 0; }
 
 
@@ -188,7 +189,7 @@ const PAGE = String.raw`<!DOCTYPE html>
 </head>
 <body>
 <main id="page">
-  <header class="top fade-all"><h1>D-Days</h1></header>
+  <header class="top fade-all"><h1>D-Days</h1><button class="theme" id="theme" type="button" aria-pressed="false">Dark mode</button></header>
   <section aria-live="polite"><div id="list" class="list"><div class="loading">Loading…</div></div></section>
 </main>
 <div class="scrim" id="scrim" hidden></div>
@@ -201,6 +202,13 @@ const PAGE = String.raw`<!DOCTYPE html>
 <script nonce="__NONCE__">
 (function () {
   "use strict";
+  // Light by default; the header button toggles dark and remembers it
+  function syncTheme() {
+    var dark = document.documentElement.getAttribute("data-theme") === "dark";
+    var b = $("theme");
+    b.textContent = dark ? "Light mode" : "Dark mode";
+    b.setAttribute("aria-pressed", dark ? "true" : "false");
+  }
   // Card grid, counts in days; archived items are hidden
   var S = { view: "grid", unit: "days" };
   var T0 = performance.now();
@@ -482,6 +490,13 @@ const PAGE = String.raw`<!DOCTYPE html>
     }
   }
   setInterval(tick, 1000);
+  syncTheme();
+  $("theme").addEventListener("click", function () {
+    var dark = document.documentElement.getAttribute("data-theme") !== "dark";
+    if (dark) document.documentElement.setAttribute("data-theme", "dark"); else document.documentElement.removeAttribute("data-theme");
+    try { localStorage.setItem("dd-theme", dark ? "dark" : "light"); } catch (e) {}
+    syncTheme();
+  });
 
   fetch("/dashboard/api/milestones", { credentials: "same-origin", headers: { accept: "application/json" } })
     .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })

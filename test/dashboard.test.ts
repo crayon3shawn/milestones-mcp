@@ -8,9 +8,16 @@ import { dashboardCsp, dashboardHtml } from "../src/dashboard.ts";
 describe("dashboard page", () => {
   const html = dashboardHtml("abc123");
 
-  test("inline script parses", () => {
-    const script = /<script nonce="abc123">([\s\S]*)<\/script>/.exec(html)![1]!;
-    assert.doesNotThrow(() => new Function(script));
+  test("inline scripts parse", () => {
+    const scripts = [...html.matchAll(/<script nonce="abc123">([\s\S]*?)<\/script>/g)].map((m) => m[1]!);
+    assert.equal(scripts.length, 2);
+    for (const script of scripts) assert.doesNotThrow(() => new Function(script));
+  });
+
+  test("light by default, dark only via the toggle", () => {
+    assert.ok(!html.includes("prefers-color-scheme"));
+    assert.ok(html.includes(':root[data-theme="dark"]'));
+    assert.ok(html.includes('id="theme"'));
   });
 
   test("all inline style/script blocks are nonced, matching the CSP", () => {
