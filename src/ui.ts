@@ -1,5 +1,6 @@
 /**
- * ui://milestones/app.html: the MCP Apps interactive card (fully self-contained, no external CDN).
+ * ui://milestones/app.html: the slim, glance-only MCP Apps card (pinned item, next 3, counts,
+ * and an "Open full view" link to GET /dashboard). Read-only; editing happens via tools. (fully self-contained, no external CDN).
  * Talks to the host over postMessage JSON-RPC:
  *   ui/initialize -> ui/notifications/initialized, receives ui/notifications/tool-result,
  *   calls tools via tools/call, reports height via ui/notifications/size-changed.
@@ -11,6 +12,7 @@
  * then navigator.language.
  */
 import pkg from "../package.json" with { type: "json" };
+import { UI_THEME_CSS } from "./ui-theme.ts";
 
 const TEMPLATE = String.raw`<!DOCTYPE html>
 <html lang="en">
@@ -19,122 +21,30 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>D-Day Countdowns &amp; Milestones</title>
 <style>
-  :root {
-    --bg: #0f1115;
-    --card: #181b22;
-    --card-2: #1f232c;
-    --line: #2a2f3a;
-    --text: #f3f4f6;
-    --muted: #9aa0ab;
-    --dim: #6b7280;
-    --yellow: #f5c518;
-    --yellow-soft: rgba(245, 197, 24, 0.14);
-    --teal: #5eead4;
-    --teal-soft: rgba(94, 234, 212, 0.12);
-    --red: #f87171;
-    --red-line: rgba(248, 113, 113, 0.45);
-  }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); }
-  body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased;
-  }
-  #app { max-width: 720px; margin: 0 auto; padding: 16px 16px 12px; }
-  button { font: inherit; cursor: pointer; }
-  button:disabled { opacity: 0.5; cursor: default; }
-  .num { font-variant-numeric: tabular-nums; }
-
-  /* Hero (pinned item) */
-  .hero { text-align: center; padding: 8px 8px 12px; }
-  .hero-tag { color: var(--muted); font-size: 12px; letter-spacing: 0.04em; }
-  .hero-title { font-size: 22px; font-weight: 800; margin: 6px 0 2px; word-break: break-word; }
-  .hero-label { display: inline-block; margin-top: 6px; font-size: 12px; font-weight: 700; padding: 2px 10px; border-radius: 999px; }
-  .hero-label.today { color: #14161b; background: var(--yellow); }
-  .hero-days { display: flex; align-items: baseline; justify-content: center; gap: 6px; margin-top: 2px; }
-  .hero-days .big { font-size: 84px; font-weight: 900; line-height: 1.05; color: var(--yellow); letter-spacing: -0.02em; }
-  .hero-days .big.up { color: var(--teal); }
-  .hero-sub { font-size: 20px; font-weight: 700; color: var(--text); margin-top: 2px; }
-  .hero-date { color: var(--muted); margin-top: 10px; }
-  .hero-note { color: var(--muted); margin-top: 2px; white-space: pre-wrap; word-break: break-word; }
-  /* Compact mode (pinned_only) */
-  #app.compact { padding: 12px 12px 8px; }
-  .compact .hero { padding: 4px 4px 6px; }
-  .compact .hero-title { font-size: 18px; }
-  .compact .hero-days .big { font-size: 60px; }
-  .compact .hero-sub { font-size: 16px; }
-  .compact .hero-date { margin-top: 6px; font-size: 13px; }
-  .compact-actions { display: flex; justify-content: center; gap: 8px; margin-top: 4px; }
-  .compact-empty { text-align: center; color: var(--muted); padding: 16px 8px; border: 1px dashed var(--line); border-radius: 14px; }
-  .compact-empty .compact-actions { margin-top: 10px; }
-  .link-btn { background: none; border: 0; color: var(--muted); font-size: 12px; padding: 2px 6px; text-decoration: underline; }
-  .link-btn:hover { color: var(--text); }
-  .hero-empty { text-align: center; color: var(--muted); padding: 16px 8px; border: 1px dashed var(--line); border-radius: 16px; margin-bottom: 16px; }
-
-  /* Section header */
-  .section-head { display: flex; align-items: center; justify-content: space-between; margin: 8px 0 12px; gap: 12px; }
-  .section-head h2 { font-size: 18px; font-weight: 800; margin: 0; }
-  .btn-primary { background: var(--yellow); color: #14161b; border: 0; border-radius: 999px; padding: 8px 16px; font-weight: 800; white-space: nowrap; }
-  .btn-primary:hover { filter: brightness(1.05); }
-
-  .filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-  .chip { background: transparent; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 3px 12px; font-size: 12px; }
-  .chip.on { color: #14161b; background: var(--text); border-color: var(--text); }
-
-  /* Cards */
-  .card { background: var(--card); border-radius: 16px; padding: 16px; margin-bottom: 12px; border: 1px solid transparent; }
-  .card:last-child, .form:last-child { margin-bottom: 0; }
-  .card.pinned { border-color: rgba(245, 197, 24, 0.35); }
-  .card.archived { opacity: 0.6; }
-  .card-main { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
-  .card-info { min-width: 0; flex: 1; }
-  .card-title { font-size: 16px; font-weight: 800; word-break: break-word; }
-  .tags { display: inline-flex; flex-wrap: wrap; gap: 4px; vertical-align: middle; margin-left: 4px; }
-  .tag { font-size: 11px; font-weight: 700; border-radius: 6px; padding: 1px 6px; white-space: nowrap; }
-  .tag.pin { color: var(--yellow); background: var(--yellow-soft); }
-  .tag.cat { color: var(--muted); background: var(--card-2); }
-  .tag.arch { color: var(--dim); background: var(--card-2); }
-  .card-date { color: var(--muted); font-size: 13px; margin-top: 4px; }
-  .card-note { color: var(--muted); font-size: 13px; margin-top: 2px; white-space: pre-wrap; word-break: break-word; }
-  .card-count { text-align: right; flex-shrink: 0; }
-  .card-count .pre { font-size: 12px; font-weight: 700; color: var(--yellow); }
-  .card-count .days { font-size: 24px; font-weight: 800; color: var(--text); line-height: 1.1; }
-  .card-count .days.today { color: var(--yellow); }
-  .card-count .sub { color: var(--muted); font-size: 13px; }
-
-  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-  .btn { background: transparent; color: var(--text); border: 1px solid #3a3f4b; border-radius: 999px; padding: 5px 14px; font-size: 13px; font-weight: 600; }
-  .btn:hover { background: var(--card-2); }
-  .btn.danger { color: var(--red); border-color: var(--red-line); }
-  .btn.danger.confirm { background: rgba(248, 113, 113, 0.14); }
-
-  .x { background: none; border: 0; color: var(--dim); font-size: 16px; padding: 0 4px; }
-  .x:hover { color: var(--red); }
-  .btn, .chip, .btn-primary { white-space: nowrap; }
-
-  /* Form */
-  .form { background: var(--card); border-radius: 16px; padding: 16px; margin-bottom: 12px; border: 1px solid var(--line); }
-  .form h3 { margin: 0 0 12px; font-size: 16px; }
-  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .grid .full { grid-column: 1 / -1; }
-  label.f { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; }
-  input.in, select.in, textarea.in {
-    background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 10px;
-    padding: 8px 10px; font: inherit; width: 100%; color-scheme: dark;
-  }
-  textarea.in { resize: vertical; min-height: 60px; }
-  input.in:focus, select.in:focus, textarea.in:focus { outline: none; border-color: var(--yellow); }
-  .check-line { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 13px; }
-  .form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
-  .hint { color: var(--dim); font-size: 12px; }
-
-  .toast { position: sticky; top: 8px; z-index: 5; background: #3b1d1d; color: #fecaca; border: 1px solid var(--red-line); border-radius: 12px; padding: 8px 12px; margin-bottom: 12px; display: flex; justify-content: space-between; gap: 8px; }
-  .empty { color: var(--muted); text-align: center; padding: 16px 8px; }
-  .loading { color: var(--muted); text-align: center; padding: 16px 8px; }
-  @media (max-width: 480px) {
-    .hero-days .big { font-size: 64px; }
-    .grid { grid-template-columns: 1fr; }
-  }
+/*__UI_THEME__*/
+  #app { max-width: 520px; margin: 0 auto; padding: var(--space-3); }
+  body { background: transparent; }
+  .card { padding: var(--space-4); }
+  .hero { text-align: center; }
+  .hero-tag { color: var(--muted); font-size: var(--text-xs); letter-spacing: 0.04em; }
+  .hero-title { font-size: var(--text-lg); font-weight: 800; margin: var(--space-1) 0 0; word-break: break-word; }
+  .hero-label { display: inline-block; margin-top: var(--space-1); font-size: var(--text-xs); font-weight: 700; padding: 2px 10px; border-radius: 999px; color: var(--accent-contrast); background: var(--accent); }
+  .hero-days .big { font-size: 56px; font-weight: 900; line-height: 1.05; letter-spacing: -0.02em; }
+  .hero-sub { font-size: var(--text-md); font-weight: 600; color: var(--muted); }
+  .hero-date { color: var(--dim); font-size: var(--text-sm); margin-top: var(--space-1); }
+  .next { margin-top: var(--space-4); border-top: 1px solid var(--line); padding-top: var(--space-3); }
+  .next h2 { font-size: var(--text-xs); font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; margin: 0 0 var(--space-2); }
+  .row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); padding: 6px 0; }
+  .row + .row { border-top: 1px solid var(--line); }
+  .row-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  .row-count { flex-shrink: 0; text-align: right; font-weight: 800; }
+  .row-count .pre { font-size: 11px; color: var(--accent); margin-right: var(--space-1); }
+  .stats { display: flex; justify-content: center; gap: var(--space-4); margin-top: var(--space-3); font-size: var(--text-xs); color: var(--muted); }
+  .foot { display: flex; justify-content: center; margin-top: var(--space-4); }
+  .foot .btn-link { width: 100%; }
+  .empty, .loading { color: var(--muted); text-align: center; padding: var(--space-2) 0; }
+  .toast { color: var(--warn); font-size: var(--text-sm); margin-bottom: var(--space-2); }
+  @media (max-width: 380px) { .hero-days .big { font-size: 44px; } }
 </style>
 </head>
 <body>
@@ -143,16 +53,7 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
 (function () {
   "use strict";
 
-  var state = {
-    data: null,
-    includeArchived: false,
-    pinnedOnly: false,    // compact mode: only the pinned card (structuredContent.pinned_only)
-    cat: null,
-    editing: null,        // null | "new" | item id
-    confirmDelete: null,  // item id awaiting delete confirmation
-    busy: false,
-    error: null
-  };
+  var state = { data: null, error: null };
   var tickers = [];
   var app = document.getElementById("app");
 
@@ -208,11 +109,6 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
     var sc = result.structuredContent;
     if (sc && Array.isArray(sc.milestones)) {
       state.data = sc;
-      state.pinnedOnly = sc.pinned_only === true;
-      if (!state.pinnedOnly) {
-        state.includeArchived = !!sc.include_archived;
-        if (sc.category) state.cat = sc.category;
-      }
       render();
     } else if (result.isError) {
       showError(resultText(result) || t("genericError"));
@@ -229,26 +125,12 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
   }
 
   function refresh() {
-    var args = state.pinnedOnly ? { pinned_only: true } : { include_archived: state.includeArchived };
-    return callTool("list_milestones", args).then(function (res) {
+    return callTool("list_milestones", { pinned_only: true }).then(function (res) {
       if (res && res.structuredContent && Array.isArray(res.structuredContent.milestones)) {
         state.data = res.structuredContent;
-        state.pinnedOnly = res.structuredContent.pinned_only === true;
         render();
       }
     });
-  }
-
-  function act(promiseFn) {
-    if (state.busy) return;
-    state.busy = true;
-    state.error = null;
-    render();
-    Promise.resolve()
-      .then(promiseFn)
-      .then(function () { return refresh(); })
-      .catch(function (err) { showError(err && err.message ? err.message : String(err)); })
-      .then(function () { state.busy = false; render(); });
   }
 
   function showError(message) { state.error = message; render(); }
@@ -257,66 +139,32 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
   // ---------- i18n (en default, zh-TW from hostContext.locale / navigator.language) ----------
   var MESSAGES = {
     en: {
-      presetCategories: ["Work", "Personal", "Health", "Travel"],
       noHost: "No MCP host found", timeout: "Timed out waiting for a response", hostError: "The host returned an error",
       genericError: "Something went wrong", actionFailed: "Operation failed",
-      dismiss: "Dismiss", loading: "Loading…", openInHost: "Open this card in a client that supports MCP Apps.",
-      showPinnedOnly: "Show pinned only", noPinnedTitle: "No pinned item yet",
-      noPinnedHint: "Pin an item to show it here.",
-      allDdays: "All D-Days", newDday: "+ New D-Day", emptyCategory: "No items in this category",
-      emptyAll: "No D-Days yet.",
-      compactHint: "You have {items}. Pin one to show it here.",
-      compactEmpty: "No D-Days yet.",
-      viewAll: "View all", showAll: "Show all", showAllN: "Show all ({n})",
-      heroTag: "Pinned",
+      loading: "Loading…", openInHost: "Open this card in a client that supports MCP Apps.",
+      noPinnedTitle: "Nothing pinned yet", heroTag: "Pinned",
+      nextUp: "Next up", nothingUpcoming: "Nothing upcoming.", emptyAll: "No D-Days yet.",
+      openFull: "Open full view", allDdays: "All D-Days",
+      statUpcoming: "{n} upcoming", statPast: "{n} past",
       phaseCountdown: "Countdown", phaseToday: "Today", phaseMilestone: "Milestone",
-      tagPinned: "Pinned", tagArchived: "Archived",
-      all: "All", hideArchived: "Hide archived", showArchived: "Show archived",
-      pinned: "Unpin", pin: "Pin", edit: "Edit", unarchive: "Unarchive", archive: "Archive",
-      confirmDelete: "Delete permanently", del: "Delete", cancel: "Cancel",
-      titlePlaceholder: "e.g. Driving test, Marathon, Moved to Tokyo",
-      categoryPlaceholder: "Work, Personal, Health…", notePlaceholder: "",
-      needTitle: "Please enter a title", needDate: "Please pick a date",
-      formNew: "New D-Day", formEdit: "Edit \u201c{t}\u201d",
-      fTitle: "Title", fDate: "Date", fTime: "Time (optional, defaults to 00:00)", fTz: "Time zone (IANA)",
-      fCategory: "Category (optional)", fNote: "Note (optional)", fPin: "Pin to top (replaces the current pin)",
-      ddayHint: "Future dates count down (D-N), today is D-Day, and past dates automatically become milestones (D+N).",
-      create: "Create", save: "Save",
       year: "{n} year", years: "{n} years", month: "{n} month", months: "{n} months",
-      day: "{n} day", days: "{n} days", item: "{n} item", items: "{n} items",
+      day: "{n} day", days: "{n} days",
       subLeft: "{d}d {clock} left", subToday: "It's today!", subAgo: "{ymd} ago",
       weekdays: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
       monthNames: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
       date: "{w}, {mn} {d}, {y}"
     },
     "zh-TW": {
-      presetCategories: ["工作", "生活", "健康", "旅行"],
       noHost: "找不到 MCP host", timeout: "等待回應逾時", hostError: "host 回傳錯誤",
       genericError: "發生錯誤", actionFailed: "操作失敗",
-      dismiss: "關閉", loading: "載入中…", openInHost: "請在支援 MCP Apps 的客戶端中開啟此卡片。",
-      showPinnedOnly: "只看主倒數", noPinnedTitle: "尚未釘選主項目",
-      noPinnedHint: "釘選一個項目即可顯示在這裡。",
-      allDdays: "全部 D-Day", newDday: "+ 新增 D-Day", emptyCategory: "這個分類沒有項目",
-      emptyAll: "還沒有任何 D-Day。",
-      compactHint: "共有 {items}，釘選一個即可顯示在這裡。",
-      compactEmpty: "還沒有任何 D-Day。",
-      viewAll: "查看全部", showAll: "展開全部", showAllN: "展開全部（{n}）",
-      heroTag: "已釘選",
+      loading: "載入中…", openInHost: "請在支援 MCP Apps 的客戶端中開啟此卡片。",
+      noPinnedTitle: "尚未釘選項目", heroTag: "已釘選",
+      nextUp: "接下來", nothingUpcoming: "沒有即將到來的項目。", emptyAll: "還沒有任何 D-Day。",
+      openFull: "開啟完整檢視", allDdays: "全部 D-Day",
+      statUpcoming: "{n} 個即將到來", statPast: "{n} 個已過",
       phaseCountdown: "倒數", phaseToday: "今天", phaseMilestone: "里程碑",
-      tagPinned: "已釘選", tagArchived: "已封存",
-      all: "全部", hideArchived: "隱藏已封存", showArchived: "顯示已封存",
-      pinned: "取消釘選", pin: "釘選", edit: "編輯", unarchive: "取消封存", archive: "封存",
-      confirmDelete: "永久刪除", del: "刪除", cancel: "取消",
-      titlePlaceholder: "例如：駕照路考、半程馬拉松、搬到台北",
-      categoryPlaceholder: "工作、生活、健康…", notePlaceholder: "",
-      needTitle: "請輸入標題", needDate: "請選擇日期",
-      formNew: "新增 D-Day", formEdit: "編輯「{t}」",
-      fTitle: "標題", fDate: "日期", fTime: "時間（可選，未填為 00:00）", fTz: "時區（IANA）",
-      fCategory: "分類（可選）", fNote: "備註（可選）", fPin: "釘選到最上方（取代目前的釘選）",
-      ddayHint: "未來日期倒數（D-N），當天為 D-Day，過去的日期自動成為里程碑（D+N）。",
-      create: "新增", save: "儲存",
       year: "{n} 年", years: "{n} 年", month: "{n} 個月", months: "{n} 個月",
-      day: "{n} 天", days: "{n} 天", item: "{n} 個項目", items: "{n} 個項目",
+      day: "{n} 天", days: "{n} 天",
       subLeft: "還有 {d} 天 {clock}", subToday: "就是今天！", subAgo: "{ymd}前",
       weekdays: ["日", "一", "二", "三", "四", "五", "六"],
       monthNames: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"],
@@ -454,90 +302,44 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
     el.appendChild(typeof child === "string" || typeof child === "number" ? document.createTextNode(String(child)) : child);
   }
 
-  // ---------- Rendering ----------
+  // ---------- Rendering (glance-only: pinned + next up + link to /dashboard) ----------
   function render() {
     tickers = [];
-    var focused = document.activeElement && document.activeElement.id ? document.activeElement.id : null;
-    var formSnapshot = snapshotForm();
     app.textContent = "";
-    app.className = state.data && state.pinnedOnly ? "compact" : "";
-
-    if (state.error) {
-      app.appendChild(h("div", { class: "toast", role: "alert" },
-        h("span", { text: state.error }),
-        h("button", { class: "x", "aria-label": t("dismiss"), onclick: function () { state.error = null; render(); } }, "×")));
-    }
-
+    var card = h("div", { class: "card glass" });
+    app.appendChild(card);
+    if (state.error) card.appendChild(h("div", { class: "toast", role: "alert", text: state.error }));
     if (!state.data) {
-      app.appendChild(h("div", { class: "loading", text: hasHost ? t("loading") : t("openInHost") }));
+      card.appendChild(h("div", { class: "loading", text: hasHost ? t("loading") : t("openInHost") }));
       reportSize();
       return;
     }
+    var sum = state.data.card || { pinned: null, next: [], upcoming_count: 0, past_count: 0 };
+    if (sum.pinned) card.appendChild(renderHero(sum.pinned));
+    else card.appendChild(h("div", { class: "empty", text: sum.upcoming_count + sum.past_count ? t("noPinnedTitle") : t("emptyAll") }));
 
-    var items = state.data.milestones || [];
-    var pinned = null;
-    for (var i = 0; i < items.length; i++) if (items[i].pinned && !items[i].archived) { pinned = items[i]; break; }
+    var next = h("section", { class: "next" }, h("h2", { text: t("nextUp") }));
+    if (!sum.next.length) next.appendChild(h("div", { class: "empty", text: t("nothingUpcoming") }));
+    sum.next.forEach(function (it) { next.appendChild(renderRow(it)); });
+    card.appendChild(next);
 
-    if (state.pinnedOnly) {
-      app.appendChild(renderCompact(pinned));
-      tick();
-      reportSize();
-      return;
+    card.appendChild(h("div", { class: "stats num" },
+      h("span", { text: t("statUpcoming", { n: sum.upcoming_count }) }),
+      h("span", { text: t("statPast", { n: sum.past_count }) })));
+
+    var url = state.data.dashboard_url;
+    if (url) {
+      card.appendChild(h("div", { class: "foot" },
+        h("a", { class: "btn-link", href: url, target: "_blank", rel: "noopener", title: t("allDdays"), onclick: function (e) { openLink(e, url); } }, t("openFull"))));
     }
-
-    if (pinned) {
-      app.appendChild(renderHero(pinned));
-      app.appendChild(h("div", { class: "compact-actions" },
-        h("button", { class: "link-btn", disabled: state.busy, onclick: function () { setPinnedOnly(true); } }, t("showPinnedOnly"))));
-    } else app.appendChild(h("div", { class: "hero-empty" },
-      h("div", { text: t("noPinnedTitle") }),
-      h("div", { class: "hint", text: t("noPinnedHint") })));
-
-    app.appendChild(h("div", { class: "section-head" },
-      h("h2", { text: t("allDdays") }),
-      h("button", { class: "btn-primary", disabled: state.busy, onclick: function () { state.editing = "new"; state.confirmDelete = null; render(); } }, t("newDday"))));
-
-    app.appendChild(renderFilters(items));
-
-    if (state.editing === "new") app.appendChild(renderForm(null));
-
-    var visible = items.filter(function (it) { return !state.cat || it.category === state.cat; });
-    if (!visible.length) {
-      app.appendChild(h("div", { class: "empty", text: items.length ? t("emptyCategory") : t("emptyAll") }));
-    }
-    visible.forEach(function (it) {
-      app.appendChild(state.editing === it.id ? renderForm(it) : renderCard(it));
-    });
-
-    restoreForm(formSnapshot);
-    if (focused) { var f = document.getElementById(focused); if (f) f.focus(); }
     tick();
     reportSize();
   }
 
-  // Toggle compact / full mode and reload the matching data from the server
-  function setPinnedOnly(on) {
-    state.pinnedOnly = !!on;
-    state.editing = null;
-    state.confirmDelete = null;
-    act(function () {});
-  }
-
-  // Compact mode: only the pinned hero plus "Show all"; a short hint when nothing is pinned
-  function renderCompact(pinned) {
-    if (!pinned) {
-      var total = state.data.total_count || 0;
-      return h("div", { class: "compact-empty" },
-        h("div", { text: t("noPinnedTitle") }),
-        h("div", { class: "hint", text: total ? t("compactHint", { items: count(total, "item", "items") }) : t("compactEmpty") }),
-        h("div", { class: "compact-actions" },
-          h("button", { class: "link-btn", disabled: state.busy, onclick: function () { setPinnedOnly(false); } }, t("viewAll"))));
-    }
-    var wrap = h("div", { class: "compact-card" }, renderHero(pinned));
-    var more = state.data.total_count > 1 ? t("showAllN", { n: state.data.total_count }) : t("showAll");
-    wrap.appendChild(h("div", { class: "compact-actions" },
-      h("button", { class: "link-btn", disabled: state.busy, onclick: function () { setPinnedOnly(false); } }, more)));
-    return wrap;
+  function openLink(e, url) {
+    if (!hasHost) return;
+    e.preventDefault();
+    request("ui/open-link", { url: url }, 5000).catch(function () { window.open(url, "_blank", "noopener"); });
   }
 
   function renderHero(it) {
@@ -546,18 +348,15 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
       h("div", { class: "hero-tag", text: t("heroTag") }),
       h("div", { class: "hero-title", text: it.title }),
       countWrap,
-      h("div", { class: "hero-date", text: dateText(it) }),
-      it.note ? h("div", { class: "hero-note", text: it.note }) : null);
-
+      h("div", { class: "hero-date", text: dateText(it) }));
     var lastPhase = null;
     tickers.push(function (now) {
       var st = liveStatus(it, now);
       if (st.phase !== lastPhase) {
         lastPhase = st.phase;
         countWrap.textContent = "";
-        if (st.phase === "today") countWrap.appendChild(h("div", { class: "hero-label today", text: t("phaseToday") }));
-        countWrap.appendChild(h("div", { class: "hero-days" },
-          h("span", { class: "big num" + (st.phase === "milestone" ? " up" : ""), "data-k": "label" })));
+        if (st.phase === "today") countWrap.appendChild(h("div", { class: "hero-label", text: t("phaseToday") }));
+        countWrap.appendChild(h("div", { class: "hero-days" }, h("span", { class: "big num", "data-k": "label" })));
         countWrap.appendChild(h("div", { class: "hero-sub num", "data-k": "sub" }));
       }
       countWrap.querySelector("[data-k=label]").textContent = st.label;
@@ -566,167 +365,20 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
     return hero;
   }
 
-  function renderFilters(items) {
-    var cats = [];
-    (state.data.categories || []).forEach(function (c) { if (cats.indexOf(c) < 0) cats.push(c); });
-    items.forEach(function (it) { if (it.category && cats.indexOf(it.category) < 0) cats.push(it.category); });
-    var row = h("div", { class: "filters" });
-    if (cats.length) {
-      row.appendChild(h("button", { class: "chip" + (state.cat ? "" : " on"), onclick: function () { state.cat = null; render(); } }, t("all")));
-      cats.forEach(function (c) {
-        row.appendChild(h("button", { class: "chip" + (state.cat === c ? " on" : ""), onclick: function () { state.cat = state.cat === c ? null : c; render(); } }, c));
-      });
-    }
-    row.appendChild(h("button", {
-      class: "chip" + (state.includeArchived ? " on" : ""),
-      disabled: state.busy,
-      onclick: function () { state.includeArchived = !state.includeArchived; act(function () {}); }
-    }, state.includeArchived ? t("hideArchived") : t("showArchived")));
-    return row;
-  }
-
-  function renderCard(it) {
-    var count = h("div", { class: "card-count" });
-    var tagWrap = h("span", { class: "tags" });
-    var card = h("div", { class: "card" + (it.pinned ? " pinned" : "") + (it.archived ? " archived" : "") });
+  function renderRow(it) {
+    var count = h("div", { class: "row-count num" });
     var lastPhase = null;
     tickers.push(function (now) {
       var st = liveStatus(it, now);
       if (st.phase !== lastPhase) {
         lastPhase = st.phase;
         count.textContent = "";
-        if (st.phase === "today") count.appendChild(h("div", { class: "pre", text: t("phaseToday") }));
-        count.appendChild(h("div", { class: "days num" + (st.phase === "today" ? " today" : ""), "data-k": "d" }));
-        count.appendChild(h("div", { class: "sub num", "data-k": "s" }));
-        tagWrap.textContent = "";
-        append(tagWrap, [
-          it.pinned ? h("span", { class: "tag pin", text: t("tagPinned") }) : null,
-          it.category ? h("span", { class: "tag cat", text: it.category }) : null,
-          it.archived ? h("span", { class: "tag arch", text: t("tagArchived") }) : null
-        ]);
+        if (st.phase === "today") count.appendChild(h("span", { class: "pre", text: t("phaseToday") }));
+        count.appendChild(h("span", { "data-k": "d" }));
       }
       count.querySelector("[data-k=d]").textContent = st.label;
-      count.querySelector("[data-k=s]").textContent = st.sub;
     });
-
-    append(card, [
-      h("div", { class: "card-main" },
-        h("div", { class: "card-info" },
-          h("div", { class: "card-title" }, it.title, tagWrap),
-          h("div", { class: "card-date", text: dateText(it) + (it.timezone !== state.data.default_timezone ? " (" + it.timezone + ")" : "") }),
-          it.note ? h("div", { class: "card-note", text: it.note }) : null),
-        count),
-      renderActions(it)
-    ]);
-    return card;
-  }
-
-  function renderActions(it) {
-    var confirming = state.confirmDelete === it.id;
-    return h("div", { class: "actions" },
-      it.archived ? null : h("button", {
-        class: "btn", disabled: state.busy,
-        onclick: function () { act(function () { return callTool("update_milestone", { id: it.id, pinned: !it.pinned }); }); }
-      }, it.pinned ? t("pinned") : t("pin")),
-      h("button", { class: "btn", disabled: state.busy, onclick: function () { state.editing = it.id; state.confirmDelete = null; render(); } }, t("edit")),
-      h("button", {
-        class: "btn", disabled: state.busy,
-        onclick: function () { act(function () { return callTool("update_milestone", { id: it.id, archived: !it.archived }); }); }
-      }, it.archived ? t("unarchive") : t("archive")),
-      h("button", {
-        class: "btn danger" + (confirming ? " confirm" : ""), disabled: state.busy,
-        onclick: function () {
-          if (!confirming) { state.confirmDelete = it.id; render(); return; }
-          state.confirmDelete = null;
-          act(function () { return callTool("delete_milestone", { id: it.id }); });
-        }
-      }, confirming ? t("confirmDelete") : t("del")),
-      confirming ? h("button", { class: "btn", onclick: function () { state.confirmDelete = null; render(); } }, t("cancel")) : null);
-  }
-
-  function field(label, control, full) {
-    return h("label", { class: "f" + (full ? " full" : "") }, h("span", { text: label }), control);
-  }
-
-  function renderForm(it) {
-    var isNew = !it;
-    var tzDefault = state.data.default_timezone || "UTC";
-    var title = h("input", { class: "in", id: "f-title", maxlength: "200", required: true, placeholder: t("titlePlaceholder"), value: it ? it.title : "" });
-    var date = h("input", { class: "in", id: "f-date", type: "date", required: true, value: it ? it.target_date : "" });
-    var time = h("input", { class: "in", id: "f-time", type: "time", value: it && it.target_time ? it.target_time : "" });
-    var tz = h("input", { class: "in", id: "f-tz", placeholder: tzDefault, value: it ? it.timezone : tzDefault });
-    var cats = t("presetCategories").slice();
-    (state.data.categories || []).forEach(function (c) { if (cats.indexOf(c) < 0) cats.push(c); });
-    var listId = "cat-list";
-    var datalist = h("datalist", { id: listId });
-    cats.forEach(function (c) { datalist.appendChild(h("option", { value: c })); });
-    var category = h("input", { class: "in", id: "f-cat", list: listId, maxlength: "50", placeholder: t("categoryPlaceholder"), value: it && it.category ? it.category : "" });
-    var note = h("textarea", { class: "in", id: "f-note", maxlength: "1000", placeholder: t("notePlaceholder") });
-    note.value = it && it.note ? it.note : "";
-    var pin = h("input", { type: "checkbox", id: "f-pin", checked: it ? it.pinned : false });
-
-    function save(e) {
-      e.preventDefault();
-      var ttl = title.value.trim();
-      if (!ttl) { showError(t("needTitle")); return; }
-      if (!date.value) { showError(t("needDate")); return; }
-      var tzv = tz.value.trim() || tzDefault;
-      var args;
-      if (isNew) {
-        args = { title: ttl, target_date: date.value, timezone: tzv, pinned: pin.checked };
-        if (time.value) args.target_time = time.value;
-        if (category.value.trim()) args.category = category.value.trim();
-        if (note.value.trim()) args.note = note.value.trim();
-      } else {
-        args = {
-          id: it.id, title: ttl, target_date: date.value, target_time: time.value || "",
-          timezone: tzv, category: category.value.trim() || null, note: note.value.trim() || null
-        };
-        if (pin.checked !== it.pinned) args.pinned = pin.checked;
-      }
-      state.editing = null;
-      act(function () { return callTool(isNew ? "create_milestone" : "update_milestone", args); });
-    }
-
-    return h("form", { class: "form", onsubmit: save, "data-form": isNew ? "new" : String(it.id) },
-      h("h3", { text: isNew ? t("formNew") : t("formEdit", { t: it.title }) }),
-      h("div", { class: "grid" },
-        field(t("fTitle"), title, true),
-        field(t("fDate"), date),
-        field(t("fTime"), time),
-        field(t("fTz"), tz),
-        field(t("fCategory"), category),
-        datalist,
-        field(t("fNote"), note, true),
-        h("label", { class: "check-line full" }, pin, h("span", { text: t("fPin") }))),
-      h("div", { class: "hint", text: t("ddayHint") }),
-      h("div", { class: "form-actions" },
-        h("button", { type: "button", class: "btn", onclick: function () { state.editing = null; render(); } }, t("cancel")),
-        h("button", { type: "submit", class: "btn-primary", disabled: state.busy }, isNew ? t("create") : t("save"))));
-  }
-
-  // Preserve unsent form input across re-renders
-  function snapshotForm() {
-    var form = app.querySelector("form[data-form]");
-    if (!form) return null;
-    var snap = { key: form.getAttribute("data-form"), values: {} };
-    var els = form.querySelectorAll("input, select, textarea");
-    for (var i = 0; i < els.length; i++) {
-      var el = els[i];
-      if (!el.id) continue;
-      snap.values[el.id] = el.type === "checkbox" ? el.checked : el.value;
-    }
-    return snap;
-  }
-  function restoreForm(snap) {
-    if (!snap) return;
-    var form = app.querySelector("form[data-form]");
-    if (!form || form.getAttribute("data-form") !== snap.key) return;
-    for (var id in snap.values) {
-      var el = document.getElementById(id);
-      if (!el) continue;
-      if (el.type === "checkbox") el.checked = snap.values[id]; else el.value = snap.values[id];
-    }
+    return h("div", { class: "row" }, h("div", { class: "row-title", title: it.title, text: it.title }), count);
   }
 
   function tick() {
@@ -771,4 +423,4 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
 </html>
 `;
 
-export const APP_HTML: string = TEMPLATE.replace("__APP_VERSION__", pkg.version);
+export const APP_HTML: string = TEMPLATE.replace("/*__UI_THEME__*/", UI_THEME_CSS).replace("__APP_VERSION__", pkg.version);

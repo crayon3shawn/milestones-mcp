@@ -105,3 +105,32 @@ describe("toPinnedOnly", () => {
     assert.equal((src as any).pinned_only, undefined);
   });
 });
+
+describe("slim card summary", () => {
+  test("pinned + next 3 upcoming (soonest first), excluding pinned, archived and past", async () => {
+    const { toCardSummary, CARD_NEXT_LIMIT } = await import("../src/server.ts");
+    const views = [
+      row(1, { target_date: "2099-01-01", pinned: 1 }),
+      row(2, { target_date: "2030-05-01" }),
+      row(3, { target_date: "2028-01-01" }),
+      row(4, { target_date: "2029-01-01", archived: 1 }),
+      row(5, { target_date: "2020-01-01" }),
+      row(6, { target_date: "2031-01-01" }),
+      row(7, { target_date: "2032-01-01" }),
+    ].map((r) => toMilestoneView(r, NOW));
+    const card = toCardSummary(views);
+    assert.equal(CARD_NEXT_LIMIT, 3);
+    assert.equal(card.pinned?.id, 1);
+    assert.deepEqual(card.next.map((m) => m.id), [3, 2, 6]);
+    assert.equal(card.upcoming_count, 5);
+    assert.equal(card.past_count, 1);
+  });
+
+  test("empty list and archived pin", async () => {
+    const { toCardSummary } = await import("../src/server.ts");
+    assert.deepEqual(toCardSummary([]), { pinned: null, next: [], upcoming_count: 0, past_count: 0 });
+    const card = toCardSummary([toMilestoneView(row(1, { pinned: 1, archived: 1 }), NOW)]);
+    assert.equal(card.pinned, null);
+    assert.equal(card.next.length, 0);
+  });
+});

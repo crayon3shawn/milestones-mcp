@@ -3,10 +3,12 @@
  * 每個請求都建立新的 McpServer + transport（sessionIdGenerator: undefined、enableJsonResponse: true）。
  */
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { type AccessEnv, verifyAccessJwt } from "./access.ts";
 import { authenticate, type AuthResult } from "./auth.ts";
+import { buildDashboardData, dashboardCsp, dashboardHtml } from "./dashboard.ts";
 import { createServer, SERVER_NAME, SERVER_VERSION } from "./server.ts";
 
-export interface Env {
+export interface Env extends AccessEnv {
   DB: D1Database;
   /** 可選：單人模式 fallback key（wrangler secret put API_KEY） */
   API_KEY?: string;
@@ -14,6 +16,8 @@ export interface Env {
   SINGLE_USER_ID?: string;
   /** Default IANA time zone; UTC when unset */
   DEFAULT_TIMEZONE?: string;
+  /** User whose data /dashboard shows; falls back to SINGLE_USER_ID, then "owner" */
+  DASHBOARD_USER_ID?: string;
 }
 
 const CORS_HEADERS: Record<string, string> = {
@@ -40,8 +44,77 @@ function json(body: unknown, status = 200, extra: Record<string, string> = {}): 
   );
 }
 
+const DASHBOARD_HEADERS: Record<string, string> = {
+  "cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+  "x-frame-options": "DENY",
+};
+
+function forbidden(): Response {
+  return new Response(JSON.stringify({ error: "forbidden" }), {
+    status: 403,
+    headers: { "content-type": "application/json; charset=utf-8", ...DASHBOARD_HEADERS },
+  });
+}
+
+/** Absolute dashboard URL for the chat card's "Open full view" link. */
+export function dashboardUrlFor(request: Request): string {
+  return `${new URL(request.url).origin}/dashboard`;
+}
+
+/**
+ * Read-only web dashboard. No CORS: same-origin only, behind Cloudflare Access,
+ * and the Access JWT is re-verified here (fail closed with 403).
+ */
+export async function handleDashboard(
+  request: Request,
+  env: Env,
+  fetchImpl?: (input: string) => Promise<Response>,
+): Promise<Response> {
+  const url = new URL(request.url);
+  const identity = await verifyAccessJwt(request, env, fetchImpl);
+  if (!identity) return forbidden();
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return new Response(null, { status: 405, headers: { Allow: "GET, HEAD", ...DASHBOARD_HEADERS } });
+  }
+  const path = url.pathname.replace(/\/+$/, "") || "/";
+  if (path === "/dashboard") {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    const nonce = btoa(String.fromCharCode(...bytes));
+    return new Response(dashboardHtml(nonce), {
+      headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": dashboardCsp(nonce), ...DASHBOARD_HEADERS },
+    });
+  }
+  if (path === "/dashboard/api/milestones") {
+    try {
+      const userId = env.DASHBOARD_USER_ID || env.SINGLE_USER_ID || "owner";
+      const data = await buildDashboardData(env.DB, userId, env.DEFAULT_TIMEZONE);
+      return new Response(JSON.stringify(data), {
+        headers: { "content-type": "application/json; charset=utf-8", ...DASHBOARD_HEADERS },
+      });
+    } catch (err) {
+      console.error("dashboard error", err);
+      return new Response(JSON.stringify({ error: "internal_error" }), {
+        status: 500,
+        headers: { "content-type": "application/json; charset=utf-8", ...DASHBOARD_HEADERS },
+      });
+    }
+  }
+  return new Response(JSON.stringify({ error: "not_found" }), {
+    status: 404,
+    headers: { "content-type": "application/json; charset=utf-8", ...DASHBOARD_HEADERS },
+  });
+}
+
 export async function handleRequest(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
+
+  // Dashboard is checked before OPTIONS/CORS handling so it never gets permissive CORS headers.
+  if (url.pathname === "/dashboard" || url.pathname.startsWith("/dashboard/")) {
+    return handleDashboard(request, env);
+  }
 
   if (request.method === "OPTIONS") {
     return withCors(new Response(null, { status: 204 }));
@@ -78,6 +151,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     db: env.DB,
     userId: auth.userId,
     defaultTimezone: env.DEFAULT_TIMEZONE,
+    dashboardUrl: dashboardUrlFor(request),
   });
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,

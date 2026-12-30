@@ -9,6 +9,9 @@ compatibility_flags = ["nodejs_compat"]
 DEFAULT_TIMEZONE = "UTC"
 # User id that the optional API_KEY secret (single-user mode) maps to
 SINGLE_USER_ID = "owner"
+# Cloudflare Access for /dashboard (required; the dashboard returns 403 while unset). See README.
+# ACCESS_TEAM_DOMAIN = "<team>.cloudflareaccess.com"
+# ACCESS_AUD = "<application audience tag>"
 # Never put API_KEY here: use `npx wrangler secret put API_KEY` (or .dev.vars locally)
 
 [[d1_databases]]

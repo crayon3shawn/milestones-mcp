@@ -23,6 +23,8 @@ Countdowns are a tiny problem, but a good test bed for what a modern MCP server 
 
 - **D-Day model**: one uniform item type: `D-N` before the date, `D-Day` on the day, `D+N` after (no modes to choose).
 - **Calendar-accurate**: the day count is the calendar-date difference in the item's own time zone, not `floor(ms / 86400000)`.
+- **Slim chat card**: glance-only: the pinned item, the next 3 upcoming items, two counts, and an **Open full view** link to `/dashboard`. Editing goes through the tools; the card has no write actions.
+- **Web dashboard** (`GET /dashboard`, read-only): every item (upcoming, past, archived), status / category / search filters, grouping (status, category, month), list or timeline view, full notes, and a per-month chart. Protected by Cloudflare Access (see below).
 - **Live card**: countdowns tick (`5d 14:38:11 left`); milestones show elapsed calendar time (`1 year 6 months · 3 days ago`).
 - **Pinned item**: one per user, shown as the hero of the card; `pinned_only: true` returns just that item.
 - **Categories & archive**: archived items are hidden by default.
@@ -99,7 +101,10 @@ src/
   server.ts   MCP tools, zod validation, sanitized errors, ui:// resource
   db.ts       D1 data access (user isolation, transactional pinning)
   time.ts     D-Day / calendar-date math (IANA time zones)
-  ui.ts       Interactive card (English default, zh-TW; live status mirrors time.ts)
+  ui.ts       Slim chat card (English default, zh-TW; live status mirrors time.ts)
+  ui-theme.ts Shared frosted-glass theme tokens (copy between the MCP app repos)
+  dashboard.ts Read-only web dashboard page + /dashboard/api/milestones data
+  access.ts   Cloudflare Access JWT verification (fail closed)
   grok.ts     Grok helpers: tool conversion, function-calling loop, remote MCP request
 examples/     grok-agent.ts
 migrations/   D1 schema
@@ -160,6 +165,41 @@ curl http://localhost:8787/mcp \
 5. *(Optional)* set `DEFAULT_TIMEZONE` in `wrangler.toml`, or run `npx wrangler secret put API_KEY` for single-user mode.
 6. `npm run deploy`
 7. Add the remote MCP server `https://milestones-mcp.<subdomain>.workers.dev/mcp` to your client with the header `Authorization: Bearer <key>`, or use it from Grok as shown above.
+
+### Web dashboard and Cloudflare Access
+
+`/dashboard` and `/dashboard/api/*` are protected twice: Cloudflare Access sits in front of the hostname, and the Worker
+verifies the `Cf-Access-Jwt-Assertion` JWT itself (RS256 against `https://<ACCESS_TEAM_DOMAIN>/cdn-cgi/access/certs`,
+`aud` must contain `ACCESS_AUD`, `exp` checked). It **fails closed**: if either variable is unset, or the JWT is
+missing or invalid, the dashboard returns `403`. `/mcp` keeps its API-key auth and is unaffected.
+
+1. Zero Trust dashboard -> **Access -> Applications -> Add an application -> Self-hosted**.
+2. Application domain: `milestones-mcp.<subdomain>.workers.dev`, path `dashboard` (this covers `/dashboard/api/*` too).
+   Do not cover `/mcp`: MCP clients cannot complete an Access login.
+   *(Alternatively, enable Access on the Worker under Workers & Pages -> the Worker -> Settings -> Domains & Routes -> workers.dev; that protects every path, including `/mcp`.)*
+3. Add a policy, e.g. **Allow** -> Include -> Emails -> your address.
+4. Copy the application's **Application Audience (AUD) Tag** from its overview page.
+5. Your team domain is shown under **Settings -> Custom Pages** (`<team>.cloudflareaccess.com`).
+6. Set both in `wrangler.toml` under `[vars]` (they are not secret), or with `npx wrangler secret put`:
+
+   ```toml
+   ACCESS_TEAM_DOMAIN = "<team>.cloudflareaccess.com"
+   ACCESS_AUD = "<aud tag>"
+   # Optional: whose data the dashboard shows (defaults to SINGLE_USER_ID, then "owner")
+   # DASHBOARD_USER_ID = "owner"
+   ```
+
+7. Deploy and open `https://milestones-mcp.<subdomain>.workers.dev/dashboard`.
+
+Locally (`npm run dev`) there is no Access in front, so `/dashboard` answers `403`. That is intentional.
+
+### Shared visual style (`src/ui-theme.ts`)
+
+The card and the dashboard share one CSS block, `UI_THEME_CSS` in `src/ui-theme.ts`: frosted-glass surfaces
+(`.glass`, `backdrop-filter: blur`) over a soft gradient, light and dark via `prefers-color-scheme`, system fonts,
+a 4px spacing scale, and AA-contrast text tokens. A solid surface is used when `backdrop-filter` is unsupported or
+when `prefers-reduced-transparency` / `prefers-contrast: more` is set. The file has no imports, so it can be copied
+as-is into sub-tracker-mcp and fitness-training-mcp.
 
 ### Upgrading from the steps version (migration `0002_drop_steps.sql`)
 
