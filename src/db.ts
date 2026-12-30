@@ -14,6 +14,8 @@ export interface MilestoneRow {
   timezone: string;
   note: string | null;
   category: string | null;
+  /** "none" | "yearly" (0003_repeat.sql) */
+  repeat?: string;
   pinned: number;
   archived: number;
   created_at: string;
@@ -36,6 +38,7 @@ export interface CreateMilestoneInput {
   timezone: string;
   note?: string | null;
   category?: string | null;
+  repeat?: "none" | "yearly";
   pinned?: boolean;
 }
 
@@ -46,6 +49,7 @@ export interface UpdateMilestoneInput {
   timezone?: string;
   note?: string | null;
   category?: string | null;
+  repeat?: "none" | "yearly";
   pinned?: boolean;
   archived?: boolean;
 }
@@ -127,8 +131,8 @@ export async function createMilestone(
   const inserted = await db
     .prepare(
       `INSERT INTO milestones
-         (user_id, title, target_date, target_time, timezone, note, category, pinned, archived, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)
+         (user_id, title, target_date, target_time, timezone, note, category, repeat, pinned, archived, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)
        RETURNING id`,
     )
     .bind(
@@ -139,6 +143,7 @@ export async function createMilestone(
       input.timezone,
       input.note ?? null,
       input.category ?? null,
+      input.repeat ?? "none",
       ts,
       ts,
     )
@@ -179,7 +184,7 @@ export async function updateMilestone(
   const ts = nowIso();
   const sets: string[] = [];
   const params: (string | number | null)[] = [];
-  const fields = ["title", "target_date", "target_time", "timezone", "note", "category"] as const;
+  const fields = ["title", "target_date", "target_time", "timezone", "note", "category", "repeat"] as const;
   for (const f of fields) {
     if (patch[f] !== undefined) {
       sets.push(`${f} = ?`);

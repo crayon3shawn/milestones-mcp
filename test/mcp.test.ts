@@ -145,6 +145,20 @@ describe("MCP tools & UI resource", () => {
     assert.doesNotThrow(() => new Function(script));
   });
 
+  test("repeat: yearly is stored, returned, and can be switched off", async () => {
+    const r = await call("create_milestone", { title: "Birthday", target_date: "1990-05-01", repeat: "yearly" });
+    const m = r.structuredContent.milestone;
+    assert.equal(m.repeat, "yearly");
+    assert.notEqual(m.status.phase, "milestone");
+    assert.ok(m.status.anniversary > 30);
+    const u = await call("update_milestone", { id: m.id, repeat: "none" });
+    assert.equal(u.structuredContent.milestone.repeat, "none");
+    assert.equal(u.structuredContent.milestone.status.phase, "milestone");
+    const bad = await call("create_milestone", { title: "X", target_date: "2027-01-01", repeat: "weekly" });
+    assert.equal(bad.isError, true);
+    await call("delete_milestone", { id: m.id });
+  });
+
   test("full flow: create, list, pin, filter, clear, archive, delete", async () => {
     const created = await call("create_milestone", {
       title: "Driving test",

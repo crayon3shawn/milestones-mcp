@@ -77,6 +77,9 @@ const titleSchema = z
 
 const noteSchema = z.string().trim().max(1000, "note must be at most 1000 characters");
 const categorySchema = z.string().trim().max(50, "category must be at most 50 characters");
+const repeatSchema = z
+  .enum(["none", "yearly"], { error: 'repeat must be "none" or "yearly"' })
+  .describe('"yearly" for birthdays/anniversaries: after the date passes it counts down to the next occurrence. Default "none"');
 
 // ---------- Output shapes ----------
 
@@ -88,6 +91,7 @@ export interface MilestoneView {
   timezone: string;
   note: string | null;
   category: string | null;
+  repeat: "none" | "yearly";
   pinned: boolean;
   archived: boolean;
   created_at: string;
@@ -104,6 +108,7 @@ export function toMilestoneView(m: MilestoneRow, nowMs: number): MilestoneView {
     timezone: m.timezone,
     note: m.note,
     category: m.category,
+    repeat: m.repeat === "yearly" ? "yearly" : "none",
     pinned: !!m.pinned,
     archived: !!m.archived,
     created_at: m.created_at,
@@ -115,6 +120,7 @@ export function toMilestoneView(m: MilestoneRow, nowMs: number): MilestoneView {
 function describe(v: MilestoneView): string {
   const parts = [`${v.pinned ? "📌 " : ""}#${v.id} ${v.title}`, v.status.date_text, v.status.summary];
   if (v.category) parts.push(`category: ${v.category}`);
+  if (v.repeat === "yearly") parts.push("repeats yearly");
   if (v.archived) parts.push("archived");
   return parts.join(" | ");
 }
@@ -295,7 +301,8 @@ export function createServer(opts: ServerOptions): McpServer {
     {
       title: "Create D-Day item",
       description:
-        "Create a D-Day date node. A future date counts down (D-N), today is D-Day, and once the date passes it automatically becomes a milestone (D+N).",
+        "Create a D-Day date node. A future date counts down (D-N), today is D-Day, and once the date passes it automatically becomes a milestone (D+N). " +
+        'Set repeat: "yearly" for birthdays and anniversaries so it counts down to the next occurrence instead.',
       inputSchema: {
         title: titleSchema,
         target_date: dateSchema.describe("Target date YYYY-MM-DD"),
@@ -303,6 +310,7 @@ export function createServer(opts: ServerOptions): McpServer {
         timezone: tzSchema.optional().describe(`IANA time zone, default ${defaultTz}`),
         note: noteSchema.optional(),
         category: categorySchema.optional().describe("Category, e.g. Visa, License, Life, Benefits"),
+        repeat: repeatSchema.optional(),
         pinned: z.boolean({ error: "pinned must be true or false" }).optional().describe("Pin as the main widget item (unpins the previous one)"),
       },
     },
@@ -315,6 +323,7 @@ export function createServer(opts: ServerOptions): McpServer {
           timezone: args.timezone ?? defaultTz,
           note: blankToNull(args.note) ?? null,
           category: blankToNull(args.category) ?? null,
+          repeat: args.repeat ?? "none",
           pinned: !!args.pinned,
         });
         const view = toMilestoneView(row, now());
@@ -339,6 +348,7 @@ export function createServer(opts: ServerOptions): McpServer {
         timezone: tzSchema.optional(),
         note: z.union([noteSchema, z.null()]).optional(),
         category: z.union([categorySchema, z.null()]).optional(),
+        repeat: repeatSchema.optional(),
         pinned: z.boolean({ error: "pinned must be true or false" }).optional(),
         archived: z.boolean({ error: "archived must be true or false" }).optional(),
       },
@@ -355,6 +365,7 @@ export function createServer(opts: ServerOptions): McpServer {
           timezone: patch.timezone,
           note: blankToNull(patch.note),
           category: blankToNull(patch.category),
+          repeat: patch.repeat,
           pinned: patch.pinned,
           archived: patch.archived,
         });

@@ -135,7 +135,7 @@ const PAGE = String.raw`<!DOCTYPE html>
   .item-date { display: block; color: var(--muted); font-size: 13px; }
   .item-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
   .item-count { display: block; text-align: right; min-width: 64px; }
-  .item-count .d { display: block; font-size: 16px; font-weight: 700; }
+  .item-count .d { display: block; font-size: 16px; font-weight: 700; white-space: nowrap; }
   .item-count .s { display: block; font-size: 12px; color: var(--muted); }
   .pill { display: inline-block; font-size: 11px; font-weight: 600; line-height: 1; padding: 4px 8px; border-radius: 999px; white-space: nowrap; }
   .pill.up { background: var(--pill-up-bg); color: var(--pill-up); }
@@ -151,6 +151,32 @@ const PAGE = String.raw`<!DOCTYPE html>
   .timeline .today-mark { font-size: 12px; font-weight: 700; margin: 4px 12px; }
   .empty, .loading, .error { color: var(--muted); text-align: center; padding: 20px 0; }
   .error { color: #b42318; }
+
+  /* ---- Hero, progress, category colour, grid ---- */
+  .hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 20px; align-items: end; width: 100%; text-align: left; padding: 22px 24px; margin-bottom: 16px; cursor: pointer; font: inherit; color: inherit; }
+  .hero[hidden] { display: none; }
+  .hero .h-k { font-size: 12px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
+  .hero .h-t { display: block; font-size: 22px; font-weight: 750; letter-spacing: -0.01em; margin-top: 4px; word-break: break-word; }
+  .hero .h-d { display: block; color: var(--muted); }
+  .hero .h-n { white-space: nowrap; font-size: 56px; font-weight: 800; letter-spacing: -0.03em; line-height: 1; text-align: right; }
+  .hero .h-c { display: block; text-align: right; color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .hero .prog { grid-column: 1 / -1; margin-top: 10px; height: 6px; }
+  body.open .hero.sel { filter: none; opacity: 1; }
+  .prog { display: block; height: 3px; border-radius: 3px; background: var(--hair); overflow: hidden; margin-top: 6px; max-width: 240px; }
+  .hero .prog, .drawer .prog { max-width: none; }
+  .prog > i { display: block; height: 100%; background: var(--cat, var(--text)); border-radius: inherit; }
+  .prog-t { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--cat, var(--dim)); margin-right: 8px; vertical-align: 1px; flex-shrink: 0; }
+  .chip .dot { margin-right: 6px; }
+  .pill.rep { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+  .live { font-variant-numeric: tabular-nums; }
+  .list.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; padding: 8px; }
+  .list.grid .group-title, .list.grid .empty, .list.grid .loading { grid-column: 1 / -1; margin-left: 4px; }
+  .list.grid .item { flex-direction: column; align-items: stretch; justify-content: space-between; min-height: 150px; padding: 16px; border: 1px solid var(--line); background: color-mix(in srgb, var(--cat, var(--dim)) 9%, var(--raised)); }
+  .list.grid .item::before { display: none; }
+  .list.grid .item-right { justify-content: space-between; align-items: flex-end; margin-top: 12px; }
+  .list.grid .item-count .d { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; }
+  body.open .list.grid .item.sel { border-radius: var(--r-row); box-shadow: none; outline: 2px solid var(--text); }
 
   /* ---- Detail drawer + progressive blur ---- */
   body.open { overflow: hidden; }
@@ -192,6 +218,7 @@ const PAGE = String.raw`<!DOCTYPE html>
     .drawer { animation: none; }
   }
   @media (max-width: 720px) {
+    .hero .h-n { font-size: 40px; }
     .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .controls .sep { display: none; }
     .bridge { display: none !important; }
@@ -205,6 +232,7 @@ const PAGE = String.raw`<!DOCTYPE html>
 <body>
 <main id="page">
   <header class="top fade-all"><h1>D-Days</h1><span class="dim num" id="asof"></span></header>
+  <button class="hero card fade-all" id="hero" type="button" aria-haspopup="dialog" hidden></button>
   <section class="stats fade-all" id="stats" aria-label="Summary"></section>
   <section class="panel card fade-all" aria-labelledby="trend-h">
     <h2 id="trend-h">Per month, past 12 to next 12</h2>
@@ -218,7 +246,9 @@ const PAGE = String.raw`<!DOCTYPE html>
       <label class="dim">Group <select id="f-group">
         <option value="status">Upcoming / past</option><option value="category">Category</option>
         <option value="month">Month</option><option value="none">None</option></select></label>
-      <label class="dim">View <select id="f-view"><option value="list">List</option><option value="timeline">Timeline</option></select></label>
+      <label class="dim">View <select id="f-view"><option value="list">List</option><option value="grid">Grid</option><option value="timeline">Timeline</option></select></label>
+      <label class="dim">Unit <select id="f-unit"><option value="days">Days</option><option value="weeks">Weeks</option>
+        <option value="months">Months</option><option value="ymd">Y / M / D</option></select></label>
       <button class="chip" id="f-arch" type="button" aria-pressed="false">Include archived</button>
       <input type="search" id="f-q" placeholder="Search title or note" aria-label="Search" />
     </div>
@@ -236,7 +266,70 @@ const PAGE = String.raw`<!DOCTYPE html>
 <script nonce="__NONCE__">
 (function () {
   "use strict";
-  var S = { status: "all", group: "status", view: "list", archived: false, cat: null, q: "" };
+  var S = { status: "all", group: "status", view: "list", archived: false, cat: null, q: "", unit: "days" };
+  try { var saved = JSON.parse(localStorage.getItem("dd-prefs") || "{}"); if (saved.view) S.view = saved.view; if (saved.unit) S.unit = saved.unit; } catch (e) {}
+  function savePrefs() { try { localStorage.setItem("dd-prefs", JSON.stringify({ view: S.view, unit: S.unit })); } catch (e) {} }
+  var T0 = performance.now();
+  function nowMs() { return DATA.now_ms + (performance.now() - T0); }
+  var PALETTE = ["#2563eb", "#db2777", "#16a34a", "#ea580c", "#7c3aed", "#0891b2", "#ca8a04", "#dc2626"];
+  function catColor(c) {
+    if (!c) return "";
+    var all = DATA.categories, i = all.indexOf(c);
+    if (i < 0) { i = 0; for (var k = 0; k < c.length; k++) i = (i * 31 + c.charCodeAt(k)) >>> 0; }
+    return PALETTE[i % PALETTE.length];
+  }
+  function paint(el, m) { var c = catColor(m.category); if (c) el.style.setProperty("--cat", c); }
+  function pad(n) { return n < 10 ? "0" + n : String(n); }
+  // Live clock: "3d 04:05:06" until the target instant
+  function clockText(ms) {
+    if (ms <= 0) return "Now";
+    var t = Math.floor(ms / 1000), d = Math.floor(t / 86400), hh = Math.floor((t % 86400) / 3600), mm = Math.floor((t % 3600) / 60), ss = t % 60;
+    return (d ? d + "d " : "") + pad(hh) + ":" + pad(mm) + ":" + pad(ss);
+  }
+  function isLive(m, horizonMs) {
+    var left = m.status.target_epoch_ms - nowMs();
+    return m.status.phase !== "milestone" && left > 0 && left <= horizonMs;
+  }
+  function stamp(s) { var t = Date.parse(String(s).replace(" ", "T") + (/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? "" : "Z")); return isNaN(t) ? null : t; }
+  // Share of the current cycle elapsed: created (or previous yearly occurrence) -> target
+  function progress(m) {
+    if (m.status.phase !== "countdown") return null;
+    var start = m.status.cycle_start_epoch_ms || stamp(m.created_at), end = m.status.target_epoch_ms;
+    if (!start || !(end > start)) return null;
+    return Math.max(0, Math.min(1, (nowMs() - start) / (end - start)));
+  }
+  function progEl(m) {
+    var p = progress(m);
+    if (p === null) return null;
+    var bar = h("span", "prog");
+    bar.setAttribute("role", "progressbar");
+    bar.setAttribute("aria-valuemin", "0"); bar.setAttribute("aria-valuemax", "100");
+    bar.setAttribute("aria-valuenow", String(Math.round(p * 100)));
+    bar.setAttribute("aria-label", Math.round(p * 100) + "% of the wait elapsed");
+    var fill = h("i"); fill.style.width = (p * 100).toFixed(1) + "%";
+    bar.appendChild(fill);
+    return bar;
+  }
+  function dim(y, mo) { return new Date(Date.UTC(y, mo, 0)).getUTCDate(); }
+  // Calendar difference between two YYYY-MM-DD strings (a <= b)
+  function diffYMD(a, b) {
+    var A = a.split("-").map(Number), B = b.split("-").map(Number);
+    var months = (B[0] - A[0]) * 12 + (B[1] - A[1]);
+    function add(n) { var t = A[0] * 12 + (A[1] - 1) + n, y = Math.floor(t / 12), mo = (t % 12) + 1; return Date.UTC(y, mo - 1, Math.min(A[2], dim(y, mo))); }
+    var bms = Date.UTC(B[0], B[1] - 1, B[2]);
+    if (add(months) > bms) months--;
+    return { y: Math.floor(months / 12), m: months % 12, d: Math.round((bms - add(months)) / 864e5), months: months };
+  }
+  function countText(m) {
+    var dd = m.status.day_delta, n = Math.abs(dd);
+    if (dd === 0 || S.unit === "days") return m.status.dday_label;
+    if (S.unit === "weeks") return Math.floor(n / 7) + "w" + (n % 7 ? " " + (n % 7) + "d" : "");
+    var x = dd > 0 ? diffYMD(m.status.today, m.status.occurrence_date) : diffYMD(m.status.occurrence_date, m.status.today);
+    if (S.unit === "months") return x.months + "mo" + (x.d ? " " + x.d + "d" : "");
+    return (x.y ? x.y + "y " : "") + (x.m ? x.m + "m " : "") + x.d + "d";
+  }
+  function ann(m) { return m.status.anniversary ? ordinal(m.status.anniversary) + " anniversary" : ""; }
+  function ordinal(n) { var r = n % 100; if (r >= 11 && r <= 13) return n + "th"; return n + (["th", "st", "nd", "rd"][n % 10] || "th"); }
   var DATA = null, SEL = null, lastFocus = null;
   var $ = function (id) { return document.getElementById(id); };
   var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -256,12 +349,14 @@ const PAGE = String.raw`<!DOCTYPE html>
   }
   function isPast(m) { return m.status.phase === "milestone"; }
   function sub(m) {
-    if (m.status.phase === "today") return "Today";
-    if (m.status.phase === "countdown") return m.status.day_delta === 1 ? "1 day to go" : m.status.day_delta + " days to go";
+    if (isLive(m, 48 * 3600e3)) return clockText(m.status.target_epoch_ms - nowMs());
+    if (m.status.phase === "today") return ann(m) ? "Today · " + ann(m) : "Today";
+    if (m.status.phase === "countdown") return (m.status.day_delta === 1 ? "1 day to go" : m.status.day_delta + " days to go") + (ann(m) ? " · " + ann(m) : "");
     return m.status.elapsed ? m.status.elapsed.ymd_text + " ago" : "";
   }
   function pill(m) {
     if (m.archived) return h("span", "pill arch", "Archived");
+    if (m.repeat === "yearly" && m.status.phase === "countdown") return h("span", "pill rep", "Yearly");
     if (m.status.phase === "today") return h("span", "pill today", "Today");
     return m.status.phase === "countdown" ? h("span", "pill up", "Upcoming") : h("span", "pill past", "Past");
   }
@@ -283,17 +378,24 @@ const PAGE = String.raw`<!DOCTYPE html>
     row.type = "button";
     row.setAttribute("data-id", String(m.id));
     row.setAttribute("aria-haspopup", "dialog");
+    paint(row, m);
     var main = h("span", "item-main");
-    var title = h("span", "item-title", m.title);
+    var title = h("span", "item-title");
+    title.appendChild(h("span", "dot"));
+    title.appendChild(document.createTextNode(m.title));
     if (m.pinned) title.appendChild(h("span", "tag", "Pinned"));
     if (m.category) title.appendChild(h("span", "tag", m.category));
     main.appendChild(title);
     main.appendChild(h("span", "item-date", m.status.date_text + (m.timezone !== DATA.default_timezone ? " (" + m.timezone + ")" : "")));
+    var bar = progEl(m);
+    if (bar) main.appendChild(bar);
     var right = h("span", "item-right");
     right.appendChild(pill(m));
     var count = h("span", "item-count num");
-    count.appendChild(h("span", "d", m.status.dday_label));
-    count.appendChild(h("span", "s", sub(m)));
+    count.appendChild(h("span", "d", countText(m)));
+    var s2 = h("span", "s live", sub(m));
+    s2.setAttribute("data-live", String(m.id));
+    count.appendChild(s2);
     right.appendChild(count);
     row.appendChild(main);
     row.appendChild(right);
@@ -328,7 +430,7 @@ const PAGE = String.raw`<!DOCTYPE html>
   function renderList() {
     var list = $("list");
     list.textContent = "";
-    list.className = S.view === "timeline" ? "list timeline" : "list";
+    list.className = "list" + (S.view === "list" ? "" : " " + S.view);
     var items = sorted(visible());
     if (!items.length) { list.appendChild(h("div", "empty", DATA.milestones.length ? "No items match these filters." : "No D-Days yet.")); return; }
     if (S.view === "timeline") {
@@ -361,8 +463,19 @@ const PAGE = String.raw`<!DOCTYPE html>
     var p = $("d-pill"); p.textContent = ""; p.appendChild(pill(m));
     var body = $("d-body");
     body.textContent = "";
-    body.appendChild(h("div", "d-big num", m.status.dday_label));
-    body.appendChild(h("div", "d-sub", sub(m)));
+    var big = h("div", "d-big num", countText(m));
+    body.appendChild(big);
+    var ds = h("div", "d-sub live", sub(m));
+    ds.setAttribute("data-live", String(m.id));
+    body.appendChild(ds);
+    var bar = progEl(m);
+    if (bar) {
+      paint(body, m);
+      body.appendChild(bar);
+      body.appendChild(h("div", "prog-t", Math.round(progress(m) * 100) + "% of the wait elapsed"));
+      bar.style.marginBottom = "4px";
+    }
+    if (bar) body.lastChild.style.marginBottom = "16px";
     var dl = h("dl", "fields");
     field(dl, "Date", m.status.date_text);
     field(dl, "Time", m.target_time);
@@ -370,6 +483,17 @@ const PAGE = String.raw`<!DOCTYPE html>
     field(dl, "Day difference", (m.status.day_delta > 0 ? "+" : "") + m.status.day_delta + " days");
     if (m.status.remaining && m.status.phase !== "milestone") field(dl, "Remaining", (m.status.remaining.days ? m.status.remaining.days + "d " : "") + m.status.remaining.hms_text);
     if (m.status.elapsed) field(dl, "Elapsed", m.status.elapsed.ymd_text);
+    field(dl, "Repeats", m.repeat === "yearly" ? "Every year" : "No");
+    if (m.repeat === "yearly") {
+      field(dl, "Original date", m.target_date);
+      if (m.status.anniversary) field(dl, "Next", ordinal(m.status.anniversary) + " anniversary");
+      if (m.status.since) field(dl, "Since original", m.status.since.ymd_text);
+    }
+    field(dl, "In weeks", Math.floor(Math.abs(m.status.day_delta) / 7) + "w " + (Math.abs(m.status.day_delta) % 7) + "d");
+    if (m.status.day_delta) {
+      var x = m.status.day_delta > 0 ? diffYMD(m.status.today, m.status.occurrence_date) : diffYMD(m.status.occurrence_date, m.status.today);
+      field(dl, "In months", x.months + " months " + x.d + " days");
+    }
     field(dl, "Category", m.category || "None");
     field(dl, "Pinned", m.pinned ? "Yes" : "No");
     field(dl, "Archived", m.archived ? "Yes" : "No");
@@ -382,6 +506,7 @@ const PAGE = String.raw`<!DOCTYPE html>
   }
   function rows() { return Array.prototype.slice.call(document.querySelectorAll("#list .item")); }
   function applyDistances() {
+    $("hero").classList.toggle("sel", SEL === $("hero"));
     var all = rows(), idx = all.indexOf(SEL);
     all.forEach(function (r, i) {
       r.classList.toggle("sel", r === SEL);
@@ -393,7 +518,7 @@ const PAGE = String.raw`<!DOCTYPE html>
   function placeBridge() {
     raf = 0;
     var br = $("bridge");
-    if (!SEL || window.matchMedia("(max-width: 720px)").matches) { br.hidden = true; return; }
+    if (!SEL || S.view === "grid" || !SEL.classList.contains("item") || window.matchMedia("(max-width: 720px)").matches) { br.hidden = true; return; }
     // offset* ignores the entry transform, so the strip lands on the drawer's resting edge
     var dr = $("drawer"), r = SEL.getBoundingClientRect();
     var d = { left: dr.offsetLeft, top: dr.offsetTop, bottom: dr.offsetTop + dr.offsetHeight };
@@ -432,6 +557,7 @@ const PAGE = String.raw`<!DOCTYPE html>
     $("bridge").hidden = true;
     $("page").removeAttribute("aria-hidden");
     rows().forEach(function (r) { r.classList.remove("sel"); r.style.removeProperty("--d"); });
+    $("hero").classList.remove("sel");
     SEL = null;
     if (lastFocus && document.body.contains(lastFocus)) lastFocus.focus();
   }
@@ -469,9 +595,64 @@ const PAGE = String.raw`<!DOCTYPE html>
     if (!all.length) { cats.style.display = "none"; return; }
     cats.appendChild(chip("All categories", !S.cat, function () { S.cat = null; renderControls(); rerender(); }));
     all.forEach(function (c) {
-      cats.appendChild(chip(c, S.cat === c, function () { S.cat = S.cat === c ? null : c; renderControls(); rerender(); }));
+      var b = chip(c, S.cat === c, function () { S.cat = S.cat === c ? null : c; renderControls(); rerender(); });
+      var d = h("span", "dot"); d.style.setProperty("--cat", catColor(c));
+      b.insertBefore(d, b.firstChild);
+      cats.appendChild(b);
     });
   }
+
+  var BYID = {};
+  function heroItem() {
+    var act = DATA.milestones.filter(function (m) { return !m.archived; });
+    var pinned = act.filter(function (m) { return m.pinned; })[0];
+    if (pinned) return pinned;
+    return act.filter(function (m) { return m.status.phase !== "milestone"; })
+      .sort(function (a, b) { return a.status.target_epoch_ms - b.status.target_epoch_ms; })[0] || null;
+  }
+  function renderHero() {
+    var el = $("hero"), m = heroItem();
+    el.textContent = "";
+    if (!m) { el.hidden = true; return; }
+    el.hidden = false;
+    el.style.removeProperty("--cat");
+    paint(el, m);
+    var left = h("span");
+    var k = h("span", "h-k");
+    k.appendChild(h("span", "dot"));
+    k.appendChild(document.createTextNode(m.pinned ? "Pinned" : "Next up"));
+    k.appendChild(pill(m));
+    left.appendChild(k);
+    left.appendChild(h("span", "h-t", m.title));
+    left.appendChild(h("span", "h-d", m.status.date_text));
+    var right = h("span");
+    right.appendChild(h("span", "h-n num", countText(m)));
+    var c = h("span", "h-c live", m.status.phase === "countdown" && m.status.remaining ? clockText(m.status.target_epoch_ms - nowMs()) : sub(m));
+    c.setAttribute("data-live", "hero");
+    right.appendChild(c);
+    el.appendChild(left);
+    el.appendChild(right);
+    var bar = progEl(m);
+    if (bar) el.appendChild(bar);
+    el.setAttribute("aria-label", m.title + ", " + m.status.dday_label + ". Open details");
+    el.onclick = function () { openDrawer(m, el); };
+  }
+  // Tick live countdowns once a second
+  function tick() {
+    if (!DATA) return;
+    var nodes = document.querySelectorAll("[data-live]");
+    for (var i = 0; i < nodes.length; i++) {
+      var id = nodes[i].getAttribute("data-live");
+      if (id === "hero") {
+        var hm = heroItem();
+        if (hm && hm.status.phase === "countdown") nodes[i].textContent = clockText(hm.status.target_epoch_ms - nowMs());
+        continue;
+      }
+      var m = BYID[id];
+      if (m && isLive(m, 48 * 3600e3)) nodes[i].textContent = clockText(m.status.target_epoch_ms - nowMs());
+    }
+  }
+  setInterval(tick, 1000);
 
   function renderStats() {
     var el = $("stats");
@@ -514,13 +695,16 @@ const PAGE = String.raw`<!DOCTYPE html>
   }
 
   $("f-group").addEventListener("change", function (e) { S.group = e.target.value; rerender(); });
-  $("f-view").addEventListener("change", function (e) { S.view = e.target.value; rerender(); });
+  $("f-view").addEventListener("change", function (e) { S.view = e.target.value; savePrefs(); rerender(); });
+  $("f-unit").addEventListener("change", function (e) { S.unit = e.target.value; savePrefs(); closeDrawer(); renderHero(); renderList(); });
+  $("f-view").value = S.view;
+  $("f-unit").value = S.unit;
   $("f-arch").addEventListener("click", function () { S.archived = !S.archived; renderControls(); rerender(); });
   $("f-q").addEventListener("input", function (e) { S.q = e.target.value; rerender(); });
 
   fetch("/dashboard/api/milestones", { credentials: "same-origin", headers: { accept: "application/json" } })
     .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
-    .then(function (d) { DATA = d; renderStats(); renderChart(); renderControls(); renderList(); })
+    .then(function (d) { DATA = d; T0 = performance.now(); d.milestones.forEach(function (m) { BYID[m.id] = m; }); renderHero(); renderStats(); renderChart(); renderControls(); renderList(); })
     .catch(function (err) {
       var list = $("list");
       list.textContent = "";

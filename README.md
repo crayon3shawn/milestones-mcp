@@ -24,7 +24,7 @@ Countdowns are a tiny problem, but a good test bed for what a modern MCP server 
 - **D-Day model**: one uniform item type: `D-N` before the date, `D-Day` on the day, `D+N` after (no modes to choose).
 - **Calendar-accurate**: the day count is the calendar-date difference in the item's own time zone, not `floor(ms / 86400000)`.
 - **Slim chat card**: glance-only: the pinned item, the next 3 upcoming items, two counts, and an **Open full view** link to `/dashboard`. Editing goes through the tools; the card has no write actions.
-- **Web dashboard** (`GET /dashboard`, read-only): every item (upcoming, past, archived), status / category / search filters, grouping (status, category, month), list or timeline view, full notes, and a per-month chart. Protected by Cloudflare Access (see below).
+- **Web dashboard** (`GET /dashboard`, read-only): every item (upcoming, past, archived), status / category / search filters, grouping (status, category, month), list, grid or timeline view, a hero card for the pinned/next item, live ticking countdowns, progress bars, category colours, a days/weeks/months/Y-M-D unit switch, a detail drawer with full notes, and a per-month chart. Protected by Cloudflare Access (see below).
 - **Live card**: countdowns tick (`5d 14:38:11 left`); milestones show elapsed calendar time (`1 year 6 months · 3 days ago`).
 - **Pinned item**: one per user, shown as the hero of the card; `pinned_only: true` returns just that item.
 - **Categories & archive**: archived items are hidden by default.
@@ -117,7 +117,7 @@ test/         node:test, using node:sqlite as a D1 stand-in with the real migrat
 | Tool | Description | Key params |
 | --- | --- | --- |
 | `list_milestones` | List items as an interactive card + `structuredContent` (`phase`, `day_delta`, `dday_label`, remaining/elapsed time) | `include_archived?`, `category?`, `pinned_only?` (default `false`) |
-| `create_milestone` | Create a D-Day item | `title`, `target_date` (`YYYY-MM-DD`), `target_time?` (`HH:MM`), `timezone?`, `note?`, `category?`, `pinned?` |
+| `create_milestone` | Create a D-Day item | `title`, `target_date` (`YYYY-MM-DD`), `target_time?` (`HH:MM`), `timezone?`, `note?`, `category?`, `repeat?` (`none` \| `yearly`), `pinned?` |
 | `update_milestone` | Update fields, pin/unpin, archive/unarchive (`null` clears optional fields) | `id`, any field, `pinned?`, `archived?` |
 | `delete_milestone` | Permanently delete an item | `id` |
 
@@ -200,6 +200,15 @@ The card and the dashboard share one CSS block, `UI_THEME_CSS` in `src/ui-theme.
 a 4px spacing scale, and AA-contrast text tokens. A solid surface is used when `backdrop-filter` is unsupported or
 when `prefers-reduced-transparency` / `prefers-contrast: more` is set. The file has no imports, so it can be copied
 as-is into sub-tracker-mcp and fitness-training-mcp.
+
+### Upgrading: yearly repeat (migration `0003_repeat.sql`)
+
+`0003_repeat.sql` adds a `repeat` column (`none` | `yearly`). A `yearly` item (birthday, anniversary) counts down to its
+next occurrence once the original date has passed, and its `status` adds `occurrence_date`, `anniversary`, `since` and
+`cycle_start_epoch_ms`. Order matters here too, but the other way round:
+
+1. **Apply the migration first**: `npm run db:migrate:remote` (the new Worker writes the `repeat` column).
+2. **Then deploy** the Worker: `npm run deploy`.
 
 ### Upgrading from the steps version (migration `0002_drop_steps.sql`)
 

@@ -265,3 +265,51 @@ describe("computeStatus (D-Day model)", () => {
     assert.equal(s.date_text, "Sun, Aug 8, 2027");
   });
 });
+
+describe("yearly repeat", () => {
+  const at = (s: string) => zonedToEpoch(ldt(s), BNE);
+  const st = (date: string, now: string) => computeStatus({ target_date: date, timezone: BNE, repeat: "yearly" }, at(now));
+
+  test("before the original date it behaves like a plain countdown", () => {
+    const s = st("2027-03-10", "2027-03-01 12:00");
+    assert.equal(s.repeat, "yearly");
+    assert.equal(s.occurrence_date, "2027-03-10");
+    assert.equal(s.anniversary, 0);
+    assert.equal(s.day_delta, 9);
+    assert.equal(s.since, null);
+  });
+
+  test("after the date it counts to the next occurrence, with the anniversary number", () => {
+    const s = st("2020-03-10", "2027-03-11 08:00");
+    assert.equal(s.occurrence_date, "2028-03-10");
+    assert.equal(s.anniversary, 8);
+    assert.equal(s.phase, "countdown");
+    assert.match(s.summary, /8th anniversary$/);
+    assert.equal(s.since!.years, 7);
+    assert.equal(s.cycle_start_epoch_ms, at("2027-03-10 00:00"));
+  });
+
+  test("on the anniversary itself it is D-Day", () => {
+    const s = st("2020-03-10", "2026-03-10 18:00");
+    assert.equal(s.phase, "today");
+    assert.equal(s.dday_label, "D-Day");
+    assert.equal(s.anniversary, 6);
+  });
+
+  test("Feb 29 falls on Feb 28 in common years", () => {
+    assert.equal(st("2024-02-29", "2026-01-01").occurrence_date, "2026-02-28");
+    assert.equal(st("2024-02-29", "2027-12-01").occurrence_date, "2028-02-29");
+  });
+
+  test("first cycle starts at the original date", () => {
+    assert.equal(st("2026-05-01", "2026-06-01").cycle_start_epoch_ms, at("2026-05-01 00:00"));
+  });
+
+  test("non-repeating items are unchanged", () => {
+    const s = computeStatus({ target_date: "2020-03-10", timezone: BNE }, at("2027-03-11"));
+    assert.equal(s.repeat, "none");
+    assert.equal(s.phase, "milestone");
+    assert.equal(s.occurrence_date, "2020-03-10");
+    assert.equal(s.anniversary, null);
+  });
+});

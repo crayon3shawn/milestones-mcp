@@ -289,6 +289,35 @@ export interface MilestoneStatus {
   elapsed: Elapsed | null;
   /** One-line summary, e.g. "D-78 · 78 days to go" or "D+12 · 12 days ago" */
   summary: string;
+  /** "none" or "yearly" (birthdays, anniversaries) */
+  repeat: Repeat;
+  /** Date (YYYY-MM-DD) the status above counts to: target_date, or the next yearly occurrence. */
+  occurrence_date: string;
+  /** Yearly only: which anniversary occurrence_date is (0 = the original date itself). */
+  anniversary: number | null;
+  /** Yearly only, once the original date has passed: calendar time since the original date. */
+  since: Elapsed | null;
+  /** Yearly only: start of the current cycle (previous occurrence, or null before the first anniversary). */
+  cycle_start_epoch_ms: number | null;
+}
+
+export type Repeat = "none" | "yearly";
+export const REPEATS: readonly Repeat[] = ["none", "yearly"];
+
+/** 1st, 2nd, 3rd, 4th, 11th, 12th, 13th, 21st ... */
+export function ordinal(n: number): string {
+  const m100 = n % 100;
+  if (m100 >= 11 && m100 <= 13) return n + "th";
+  return n + (["th", "st", "nd", "rd"][n % 10] ?? "th");
+}
+
+function isoDate(d: DateParts): string {
+  return d.year + "-" + pad2(d.month) + "-" + pad2(d.day);
+}
+
+/** The month/day of `original` in `year`; Feb 29 falls on Feb 28 in common years. */
+export function occurrenceIn(original: DateParts, year: number): DateParts {
+  return { year, month: original.month, day: Math.min(original.day, daysInMonth(year, original.month)) };
 }
 
 export function splitDuration(totalMs: number): Remaining {
@@ -324,17 +353,43 @@ export interface StatusInput {
   target_date: string;
   target_time?: string | null;
   timezone?: string | null;
+  repeat?: string | null;
 }
 
 export function computeStatus(item: StatusInput, nowMs: number): MilestoneStatus {
   const tz = item.timezone && isValidTimeZone(item.timezone) ? item.timezone : DEFAULT_TIMEZONE;
-  const target = targetEpoch(item.target_date, item.target_time, tz);
-  const targetDate = parseDate(item.target_date)!;
+  const original = parseDate(item.target_date);
+  if (!original) throw new ValidationError(`Invalid date: ${item.target_date} (expected YYYY-MM-DD)`);
   const nowLocal = epochToZoned(nowMs, tz);
+  const repeat: Repeat = item.repeat === "yearly" ? "yearly" : "none";
+
+  // Yearly items count to the next occurrence once the original date has passed
+  let targetDate: DateParts = original;
+  let anniversary: number | null = null;
+  let since: Elapsed | null = null;
+  let cycle_start_epoch_ms: number | null = null;
+  if (repeat === "yearly") {
+    anniversary = 0;
+    if (calendarDayDelta(original, nowLocal) < 0) {
+      let occ = occurrenceIn(original, nowLocal.year);
+      if (calendarDayDelta(occ, nowLocal) < 0) occ = occurrenceIn(original, nowLocal.year + 1);
+      targetDate = occ;
+      anniversary = occ.year - original.year;
+      const zero0 = { hour: 0, minute: 0, second: 0 };
+      const d = calendarDiff({ ...original, ...zero0 }, { year: nowLocal.year, month: nowLocal.month, day: nowLocal.day, ...zero0 });
+      since = { years: d.years, months: d.months, days: d.days, total_days: -calendarDayDelta(original, nowLocal), ymd_text: formatYearsMonthsDays(d) };
+      const prev = anniversary > 1 ? occurrenceIn(original, occ.year - 1) : original;
+      cycle_start_epoch_ms = targetEpoch(isoDate(prev), item.target_time, tz);
+    }
+  }
+  const occurrence_date = isoDate(targetDate);
+  const target = targetEpoch(occurrence_date, item.target_time, tz);
   const day_delta = calendarDayDelta(targetDate, nowLocal);
   const phase = phaseOf(day_delta);
   const dday_label = ddayLabel(day_delta);
-  const date_text = formatDate(item.target_date, item.target_time);
+  const date_text = formatDate(occurrence_date, item.target_time);
+  const tail = anniversary ? " · " + ordinal(anniversary) + " anniversary" : "";
+  const extra = { repeat, occurrence_date, anniversary, since, cycle_start_epoch_ms };
   const base = {
     phase,
     day_delta,
@@ -347,14 +402,14 @@ export function computeStatus(item: StatusInput, nowMs: number): MilestoneStatus
 
   if (phase === "countdown") {
     const remaining = splitDuration(target - nowMs);
-    return { ...base, remaining, elapsed: null, summary: `${dday_label} · ${plural(day_delta, "day")} to go` };
+    return { ...base, remaining, elapsed: null, summary: `${dday_label} · ${plural(day_delta, "day")} to go${tail}`, ...extra };
   }
   if (phase === "today") {
-    return { ...base, remaining: null, elapsed: null, summary: `${dday_label} · today` };
+    return { ...base, remaining: null, elapsed: null, summary: `${dday_label} · today${tail}`, ...extra };
   }
   const zero = { hour: 0, minute: 0, second: 0 };
   const diff = calendarDiff({ ...targetDate, ...zero }, { year: nowLocal.year, month: nowLocal.month, day: nowLocal.day, ...zero });
   const ymd_text = formatYearsMonthsDays(diff);
   const elapsed: Elapsed = { years: diff.years, months: diff.months, days: diff.days, total_days: -day_delta, ymd_text };
-  return { ...base, remaining: null, elapsed, summary: `${dday_label} · ${ymd_text} ago` };
+  return { ...base, remaining: null, elapsed, summary: `${dday_label} · ${ymd_text} ago`, ...extra };
 }
