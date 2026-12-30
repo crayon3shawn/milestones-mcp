@@ -18,7 +18,8 @@ describe("dashboard page", () => {
     assert.match(dashboardCsp("abc123"), /script-src 'nonce-abc123'/);
   });
 
-  test("has the detail drawer, hero card and view/unit controls", () => {
-    for (const id of ['id="drawer"', 'role="dialog"', 'id="hero"', 'id="f-unit"', 'value="grid"']) assert.ok(html.includes(id), id);
+  test("is just the card grid and the detail drawer (no stats, chart or filters)", () => {
+    for (const id of ['id="drawer"', 'role="dialog"', 'id="list"']) assert.ok(html.includes(id), id);
+    for (const id of ['id="hero"', 'id="stats"', 'id="chart"', 'id="f-unit"']) assert.ok(!html.includes(id), id);
   });
 });

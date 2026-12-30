@@ -24,7 +24,7 @@ Countdowns are a tiny problem, but a good test bed for what a modern MCP server 
 - **D-Day model**: one uniform item type: `D-N` before the date, `D-Day` on the day, `D+N` after (no modes to choose).
 - **Calendar-accurate**: the day count is the calendar-date difference in the item's own time zone, not `floor(ms / 86400000)`.
 - **Slim chat card**: glance-only: the pinned item, the next 3 upcoming items, two counts, and an **Open full view** link to `/dashboard`. Editing goes through the tools; the card has no write actions.
-- **Web dashboard** (`GET /dashboard`, read-only): every item (upcoming, past, archived), status / category / search filters, grouping (status, category, month), list, grid or timeline view, a hero card for the pinned/next item, live ticking countdowns, progress bars, category colours, a days/weeks/months/Y-M-D unit switch, a detail drawer with full notes, and a per-month chart. Protected by Cloudflare Access (see below).
+- **Web dashboard** (`GET /dashboard`, read-only): every item (upcoming, past, archived), a card grid (pinned item first, then upcoming soonest first, then past), live ticking countdowns, progress bars, category colours, and a detail drawer with full notes. Protected by Cloudflare Access (see below).
 - **Live card**: countdowns tick (`5d 14:38:11 left`); milestones show elapsed calendar time (`1 year 6 months · 3 days ago`).
 - **Pinned item**: one per user, shown as the hero of the card; `pinned_only: true` returns just that item.
 - **Categories & archive**: archived items are hidden by default.

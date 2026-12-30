@@ -92,33 +92,9 @@ const PAGE = String.raw`<!DOCTYPE html>
   main { max-width: 960px; margin: 0 auto; padding: 32px 20px 48px; }
   header.top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
   h1 { font-size: 26px; font-weight: 750; letter-spacing: -0.02em; margin: 0; }
-  h2 { font-size: 15px; font-weight: 700; margin: 0 0 12px; }
-  .dim { color: var(--muted); font-size: 13px; }
-  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
-  .panel { padding: 16px 18px; margin-bottom: 16px; }
-  .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
-  .stat { padding: 14px 16px; }
-  .stat .k { font-size: 12px; color: var(--muted); }
-  .stat .v { font-size: 24px; font-weight: 750; letter-spacing: -0.01em; }
 
-  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .controls .sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 4px; }
-  .controls input[type=search], .controls select {
-    font: inherit; font-size: 13px; color: var(--text); background: var(--raised);
-    border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px;
-  }
-  .controls input[type=search] { flex: 1 1 180px; min-width: 0; }
-  #f-cats { margin-top: 8px; }
-  .chip { font-size: 13px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--raised); cursor: pointer; }
-  .chip[aria-pressed=true] { background: var(--text); color: var(--bg); border-color: var(--text); }
 
-  .chart { display: flex; align-items: flex-end; gap: 3px; height: 96px; }
-  .bar { flex: 1; background: var(--text); border-radius: 3px 3px 0 0; min-height: 1px; }
-  .bar.past { background: var(--line); }
-  .bar.now { outline: 2px solid var(--muted); outline-offset: 1px; }
-  .chart-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--dim); margin-top: 4px; }
 
-  .list-card { padding: 6px 8px; }
   .group-title { font-size: 12px; font-weight: 650; color: var(--muted); margin: 14px 12px 4px; }
   .group-title:first-child { margin-top: 8px; }
   .item {
@@ -144,34 +120,18 @@ const PAGE = String.raw`<!DOCTYPE html>
   .pill.arch { background: var(--pill-arch-bg); color: var(--pill-arch); }
   .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 7px; margin-left: 6px; vertical-align: 1px; font-weight: 500; }
 
-  .timeline { position: relative; padding-left: 20px; }
-  .timeline::before { content: ""; position: absolute; left: 13px; top: 8px; bottom: 8px; width: 1px; background: var(--line); }
-  .timeline .item::after { content: ""; position: absolute; left: -11px; top: 22px; width: 7px; height: 7px; border-radius: 50%; background: var(--text); }
-  .timeline .item.past::after { background: var(--dim); }
-  .timeline .today-mark { font-size: 12px; font-weight: 700; margin: 4px 12px; }
   .empty, .loading, .error { color: var(--muted); text-align: center; padding: 20px 0; }
   .error { color: #b42318; }
 
   /* ---- Hero, progress, category colour, grid ---- */
-  .hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 20px; align-items: end; width: 100%; text-align: left; padding: 22px 24px; margin-bottom: 16px; cursor: pointer; font: inherit; color: inherit; }
-  .hero[hidden] { display: none; }
-  .hero .h-k { font-size: 12px; color: var(--muted); display: flex; gap: 8px; align-items: center; }
-  .hero .h-t { display: block; font-size: 22px; font-weight: 750; letter-spacing: -0.01em; margin-top: 4px; word-break: break-word; }
-  .hero .h-d { display: block; color: var(--muted); }
-  .hero .h-n { white-space: nowrap; font-size: 56px; font-weight: 800; letter-spacing: -0.03em; line-height: 1; text-align: right; }
-  .hero .h-c { display: block; text-align: right; color: var(--muted); font-size: 13px; margin-top: 4px; }
-  .hero .prog { grid-column: 1 / -1; margin-top: 10px; height: 6px; }
-  body.open .hero.sel { filter: none; opacity: 1; }
   .prog { display: block; height: 3px; border-radius: 3px; background: var(--hair); overflow: hidden; margin-top: 6px; max-width: 240px; }
-  .hero .prog, .drawer .prog { max-width: none; }
   .prog > i { display: block; height: 100%; background: var(--cat, var(--text)); border-radius: inherit; }
   .prog-t { font-size: 12px; color: var(--muted); margin-top: 4px; }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--cat, var(--dim)); margin-right: 8px; vertical-align: 1px; flex-shrink: 0; }
-  .chip .dot { margin-right: 6px; }
   .pill.rep { background: transparent; color: var(--muted); border: 1px solid var(--line); }
   .live { font-variant-numeric: tabular-nums; }
-  .list.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; padding: 8px; }
-  .list.grid .group-title, .list.grid .empty, .list.grid .loading { grid-column: 1 / -1; margin-left: 4px; }
+  .list.grid { display: grid; padding: 0; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; padding: 8px; }
+  .list.grid .group-title, .list.grid .empty, .list.grid .loading, .list.grid .error { grid-column: 1 / -1; margin-left: 4px; }
   .list.grid .item { flex-direction: column; align-items: stretch; justify-content: space-between; min-height: 150px; padding: 16px; border: 1px solid var(--line); background: color-mix(in srgb, var(--cat, var(--dim)) 9%, var(--raised)); }
   .list.grid .item::before { display: none; }
   .list.grid .item-right { justify-content: space-between; align-items: flex-end; margin-top: 12px; }
@@ -218,9 +178,6 @@ const PAGE = String.raw`<!DOCTYPE html>
     .drawer { animation: none; }
   }
   @media (max-width: 720px) {
-    .hero .h-n { font-size: 40px; }
-    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .controls .sep { display: none; }
     .bridge { display: none !important; }
     body.open .item, body.open .fade-all, body.open .item.sel { filter: none; opacity: 0.35; background: transparent; }
     .scrim { background: rgba(0, 0, 0, 0.25); }
@@ -231,30 +188,8 @@ const PAGE = String.raw`<!DOCTYPE html>
 </head>
 <body>
 <main id="page">
-  <header class="top fade-all"><h1>D-Days</h1><span class="dim num" id="asof"></span></header>
-  <button class="hero card fade-all" id="hero" type="button" aria-haspopup="dialog" hidden></button>
-  <section class="stats fade-all" id="stats" aria-label="Summary"></section>
-  <section class="panel card fade-all" aria-labelledby="trend-h">
-    <h2 id="trend-h">Per month, past 12 to next 12</h2>
-    <div class="chart" id="chart" role="img"></div>
-    <div class="chart-axis"><span id="axis-l"></span><span>Now</span><span id="axis-r"></span></div>
-  </section>
-  <section class="panel card fade-all" aria-label="Filters">
-    <div class="controls" id="controls">
-      <span role="group" aria-label="Status" id="f-status"></span>
-      <span class="sep"></span>
-      <label class="dim">Group <select id="f-group">
-        <option value="status">Upcoming / past</option><option value="category">Category</option>
-        <option value="month">Month</option><option value="none">None</option></select></label>
-      <label class="dim">View <select id="f-view"><option value="list">List</option><option value="grid">Grid</option><option value="timeline">Timeline</option></select></label>
-      <label class="dim">Unit <select id="f-unit"><option value="days">Days</option><option value="weeks">Weeks</option>
-        <option value="months">Months</option><option value="ymd">Y / M / D</option></select></label>
-      <button class="chip" id="f-arch" type="button" aria-pressed="false">Include archived</button>
-      <input type="search" id="f-q" placeholder="Search title or note" aria-label="Search" />
-    </div>
-    <div class="controls" id="f-cats"></div>
-  </section>
-  <section class="card list-card" aria-live="polite"><div id="list" class="list"><div class="loading">Loading…</div></div></section>
+  <header class="top fade-all"><h1>D-Days</h1></header>
+  <section aria-live="polite"><div id="list" class="list"><div class="loading">Loading…</div></div></section>
 </main>
 <div class="scrim" id="scrim" hidden></div>
 <div class="bridge" id="bridge" hidden aria-hidden="true"></div>
@@ -266,9 +201,8 @@ const PAGE = String.raw`<!DOCTYPE html>
 <script nonce="__NONCE__">
 (function () {
   "use strict";
-  var S = { status: "all", group: "status", view: "list", archived: false, cat: null, q: "", unit: "days" };
-  try { var saved = JSON.parse(localStorage.getItem("dd-prefs") || "{}"); if (saved.view) S.view = saved.view; if (saved.unit) S.unit = saved.unit; } catch (e) {}
-  function savePrefs() { try { localStorage.setItem("dd-prefs", JSON.stringify({ view: S.view, unit: S.unit })); } catch (e) {} }
+  // Card grid, counts in days; archived items are hidden
+  var S = { view: "grid", unit: "days" };
   var T0 = performance.now();
   function nowMs() { return DATA.now_ms + (performance.now() - T0); }
   var PALETTE = ["#2563eb", "#db2777", "#16a34a", "#ea580c", "#7c3aed", "#0891b2", "#ca8a04", "#dc2626"];
@@ -340,13 +274,6 @@ const PAGE = String.raw`<!DOCTYPE html>
     if (text !== undefined && text !== null) el.textContent = String(text);
     return el;
   }
-  function chip(label, pressed, onclick) {
-    var b = h("button", "chip", label);
-    b.type = "button";
-    b.setAttribute("aria-pressed", pressed ? "true" : "false");
-    b.addEventListener("click", onclick);
-    return b;
-  }
   function isPast(m) { return m.status.phase === "milestone"; }
   function sub(m) {
     if (isLive(m, 48 * 3600e3)) return clockText(m.status.target_epoch_ms - nowMs());
@@ -359,18 +286,6 @@ const PAGE = String.raw`<!DOCTYPE html>
     if (m.repeat === "yearly" && m.status.phase === "countdown") return h("span", "pill rep", "Yearly");
     if (m.status.phase === "today") return h("span", "pill today", "Today");
     return m.status.phase === "countdown" ? h("span", "pill up", "Upcoming") : h("span", "pill past", "Past");
-  }
-
-  function visible() {
-    var q = S.q.trim().toLowerCase();
-    return DATA.milestones.filter(function (m) {
-      if (!S.archived && m.archived) return false;
-      if (S.status === "upcoming" && isPast(m)) return false;
-      if (S.status === "past" && !isPast(m)) return false;
-      if (S.cat && m.category !== S.cat) return false;
-      if (q && (m.title + " " + (m.note || "")).toLowerCase().indexOf(q) < 0) return false;
-      return true;
-    });
   }
 
   function itemEl(m) {
@@ -403,24 +318,10 @@ const PAGE = String.raw`<!DOCTYPE html>
     return row;
   }
 
-  function groups(items) {
-    if (S.group === "none") return [{ name: null, items: items }];
-    var order = [], map = {};
-    items.forEach(function (m) {
-      var k;
-      if (S.group === "category") k = m.category || "Uncategorized";
-      else if (S.group === "month") k = MONTHS[Number(m.target_date.slice(5, 7)) - 1] + " " + m.target_date.slice(0, 4);
-      else k = isPast(m) ? "Past" : "Upcoming";
-      if (!map[k]) { map[k] = []; order.push(k); }
-      map[k].push(m);
-    });
-    return order.map(function (k) { return { name: k, items: map[k] }; });
-  }
-
+  // Pinned first, then upcoming soonest first, then past most recent first
   function sorted(items) {
-    // Upcoming soonest first, past most recent first; timeline is strictly chronological
     return items.slice().sort(function (a, b) {
-      if (S.view === "timeline") return a.status.target_epoch_ms - b.status.target_epoch_ms;
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
       var pa = isPast(a), pb = isPast(b);
       if (pa !== pb) return pa ? 1 : -1;
       return pa ? b.status.target_epoch_ms - a.status.target_epoch_ms : a.status.target_epoch_ms - b.status.target_epoch_ms;
@@ -430,21 +331,13 @@ const PAGE = String.raw`<!DOCTYPE html>
   function renderList() {
     var list = $("list");
     list.textContent = "";
-    list.className = "list" + (S.view === "list" ? "" : " " + S.view);
-    var items = sorted(visible());
-    if (!items.length) { list.appendChild(h("div", "empty", DATA.milestones.length ? "No items match these filters." : "No D-Days yet.")); return; }
-    if (S.view === "timeline") {
-      var marked = false;
-      items.forEach(function (m) {
-        if (!marked && !isPast(m)) { list.appendChild(h("div", "today-mark", "Today")); marked = true; }
-        list.appendChild(itemEl(m));
-      });
-      if (!marked) list.appendChild(h("div", "today-mark", "Today"));
-      return;
-    }
-    groups(items).forEach(function (g) {
-      if (g.name) list.appendChild(h("div", "group-title", g.name + " (" + g.items.length + ")"));
-      g.items.forEach(function (m) { list.appendChild(itemEl(m)); });
+    list.className = "list grid";
+    var items = sorted(DATA.milestones.filter(function (m) { return !m.archived; }));
+    if (!items.length) { list.appendChild(h("div", "empty", "No D-Days yet.")); return; }
+    var pastShown = false;
+    items.forEach(function (m) {
+      if (!m.pinned && isPast(m) && !pastShown) { list.appendChild(h("div", "group-title", "Past")); pastShown = true; }
+      list.appendChild(itemEl(m));
     });
   }
 
@@ -506,7 +399,6 @@ const PAGE = String.raw`<!DOCTYPE html>
   }
   function rows() { return Array.prototype.slice.call(document.querySelectorAll("#list .item")); }
   function applyDistances() {
-    $("hero").classList.toggle("sel", SEL === $("hero"));
     var all = rows(), idx = all.indexOf(SEL);
     all.forEach(function (r, i) {
       r.classList.toggle("sel", r === SEL);
@@ -557,7 +449,6 @@ const PAGE = String.raw`<!DOCTYPE html>
     $("bridge").hidden = true;
     $("page").removeAttribute("aria-hidden");
     rows().forEach(function (r) { r.classList.remove("sel"); r.style.removeProperty("--d"); });
-    $("hero").classList.remove("sel");
     SEL = null;
     if (lastFocus && document.body.contains(lastFocus)) lastFocus.focus();
   }
@@ -578,133 +469,23 @@ const PAGE = String.raw`<!DOCTYPE html>
   window.addEventListener("resize", schedule);
   window.addEventListener("scroll", schedule, { passive: true });
 
-  function rerender() { closeDrawer(); renderList(); }
-
-  function renderControls() {
-    var st = $("f-status");
-    st.textContent = "";
-    [["all", "All"], ["upcoming", "Upcoming"], ["past", "Past"]].forEach(function (o) {
-      st.appendChild(chip(o[1], S.status === o[0], function () { S.status = o[0]; renderControls(); rerender(); }));
-      st.appendChild(document.createTextNode(" "));
-    });
-    $("f-arch").setAttribute("aria-pressed", S.archived ? "true" : "false");
-    var cats = $("f-cats");
-    cats.textContent = "";
-    var all = DATA.categories.slice();
-    DATA.milestones.forEach(function (m) { if (m.category && all.indexOf(m.category) < 0) all.push(m.category); });
-    if (!all.length) { cats.style.display = "none"; return; }
-    cats.appendChild(chip("All categories", !S.cat, function () { S.cat = null; renderControls(); rerender(); }));
-    all.forEach(function (c) {
-      var b = chip(c, S.cat === c, function () { S.cat = S.cat === c ? null : c; renderControls(); rerender(); });
-      var d = h("span", "dot"); d.style.setProperty("--cat", catColor(c));
-      b.insertBefore(d, b.firstChild);
-      cats.appendChild(b);
-    });
-  }
 
   var BYID = {};
-  function heroItem() {
-    var act = DATA.milestones.filter(function (m) { return !m.archived; });
-    var pinned = act.filter(function (m) { return m.pinned; })[0];
-    if (pinned) return pinned;
-    return act.filter(function (m) { return m.status.phase !== "milestone"; })
-      .sort(function (a, b) { return a.status.target_epoch_ms - b.status.target_epoch_ms; })[0] || null;
-  }
-  function renderHero() {
-    var el = $("hero"), m = heroItem();
-    el.textContent = "";
-    if (!m) { el.hidden = true; return; }
-    el.hidden = false;
-    el.style.removeProperty("--cat");
-    paint(el, m);
-    var left = h("span");
-    var k = h("span", "h-k");
-    k.appendChild(h("span", "dot"));
-    k.appendChild(document.createTextNode(m.pinned ? "Pinned" : "Next up"));
-    k.appendChild(pill(m));
-    left.appendChild(k);
-    left.appendChild(h("span", "h-t", m.title));
-    left.appendChild(h("span", "h-d", m.status.date_text));
-    var right = h("span");
-    right.appendChild(h("span", "h-n num", countText(m)));
-    var c = h("span", "h-c live", m.status.phase === "countdown" && m.status.remaining ? clockText(m.status.target_epoch_ms - nowMs()) : sub(m));
-    c.setAttribute("data-live", "hero");
-    right.appendChild(c);
-    el.appendChild(left);
-    el.appendChild(right);
-    var bar = progEl(m);
-    if (bar) el.appendChild(bar);
-    el.setAttribute("aria-label", m.title + ", " + m.status.dday_label + ". Open details");
-    el.onclick = function () { openDrawer(m, el); };
-  }
   // Tick live countdowns once a second
   function tick() {
     if (!DATA) return;
     var nodes = document.querySelectorAll("[data-live]");
     for (var i = 0; i < nodes.length; i++) {
       var id = nodes[i].getAttribute("data-live");
-      if (id === "hero") {
-        var hm = heroItem();
-        if (hm && hm.status.phase === "countdown") nodes[i].textContent = clockText(hm.status.target_epoch_ms - nowMs());
-        continue;
-      }
       var m = BYID[id];
       if (m && isLive(m, 48 * 3600e3)) nodes[i].textContent = clockText(m.status.target_epoch_ms - nowMs());
     }
   }
   setInterval(tick, 1000);
 
-  function renderStats() {
-    var el = $("stats");
-    el.textContent = "";
-    [["Total", DATA.counts.total], ["Upcoming", DATA.counts.upcoming], ["Past", DATA.counts.past], ["Archived", DATA.counts.archived]].forEach(function (s) {
-      var box = h("div", "stat card");
-      box.appendChild(h("div", "k", s[0]));
-      box.appendChild(h("div", "v num", s[1]));
-      el.appendChild(box);
-    });
-    $("asof").textContent = "As of " + new Date(DATA.now_ms).toLocaleString();
-  }
-
-  function renderChart() {
-    var now = new Date(DATA.now_ms);
-    var base = now.getUTCFullYear() * 12 + now.getUTCMonth();
-    var buckets = [];
-    for (var i = -12; i <= 12; i++) buckets.push(0);
-    DATA.milestones.forEach(function (m) {
-      if (m.archived) return;
-      var idx = Number(m.target_date.slice(0, 4)) * 12 + Number(m.target_date.slice(5, 7)) - 1 - base;
-      if (idx >= -12 && idx <= 12) buckets[idx + 12]++;
-    });
-    var max = Math.max.apply(null, buckets.concat([1]));
-    var chart = $("chart");
-    chart.textContent = "";
-    var desc = [];
-    buckets.forEach(function (n, i) {
-      var idx = base + i - 12, label = MONTHS[idx % 12] + " " + Math.floor(idx / 12);
-      var bar = h("div", "bar" + (i < 12 ? " past" : "") + (i === 12 ? " now" : ""));
-      bar.style.height = (n / max) * 100 + "%";
-      bar.title = label + ": " + n;
-      chart.appendChild(bar);
-      if (n) desc.push(label + " " + n);
-    });
-    chart.setAttribute("aria-label", desc.length ? "Items per month: " + desc.join(", ") : "No items in this range");
-    var l = base - 12, r = base + 12;
-    $("axis-l").textContent = MONTHS[l % 12] + " " + Math.floor(l / 12);
-    $("axis-r").textContent = MONTHS[r % 12] + " " + Math.floor(r / 12);
-  }
-
-  $("f-group").addEventListener("change", function (e) { S.group = e.target.value; rerender(); });
-  $("f-view").addEventListener("change", function (e) { S.view = e.target.value; savePrefs(); rerender(); });
-  $("f-unit").addEventListener("change", function (e) { S.unit = e.target.value; savePrefs(); closeDrawer(); renderHero(); renderList(); });
-  $("f-view").value = S.view;
-  $("f-unit").value = S.unit;
-  $("f-arch").addEventListener("click", function () { S.archived = !S.archived; renderControls(); rerender(); });
-  $("f-q").addEventListener("input", function (e) { S.q = e.target.value; rerender(); });
-
   fetch("/dashboard/api/milestones", { credentials: "same-origin", headers: { accept: "application/json" } })
     .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
-    .then(function (d) { DATA = d; T0 = performance.now(); d.milestones.forEach(function (m) { BYID[m.id] = m; }); renderHero(); renderStats(); renderChart(); renderControls(); renderList(); })
+    .then(function (d) { DATA = d; T0 = performance.now(); d.milestones.forEach(function (m) { BYID[m.id] = m; }); renderList(); })
     .catch(function (err) {
       var list = $("list");
       list.textContent = "";

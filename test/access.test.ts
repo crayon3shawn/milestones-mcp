@@ -135,7 +135,7 @@ describe("/dashboard protection", () => {
     const nonce = /'nonce-([^']+)'/.exec(csp)![1]!;
     const html = await page.text();
     assert.match(html, new RegExp(`<script nonce="${nonce.replace(/[+/=]/g, "\\$&")}">`));
-    assert.match(html, /Timeline/);
+    assert.match(html, /role="dialog"/);
     assert.doesNotMatch(html, /method: "POST"|create_milestone|delete/);
 
     const api = await handleDashboard(req(await sign(good()), "/dashboard/api/milestones"), e, fetchCerts);
