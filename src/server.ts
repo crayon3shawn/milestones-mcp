@@ -45,6 +45,8 @@ export interface ServerOptions {
   userId: string;
   defaultTimezone?: string;
   now?: () => number;
+  /** Absolute URL of the read-only web dashboard (GET /dashboard on this Worker). */
+  dashboardUrl?: string;
 }
 
 // ---------- Validation schemas ----------
@@ -156,6 +158,35 @@ export interface ListData {
   pinned_id: number | null;
   count: number;
   milestones: MilestoneView[];
+  /** Glance-only summary rendered by the slim chat card. */
+  card?: CardSummary;
+  dashboard_url?: string | null;
+}
+
+/** Max rows in the card's "Next up" list. */
+export const CARD_NEXT_LIMIT = 3;
+
+export interface CardSummary {
+  pinned: MilestoneView | null;
+  /** Next upcoming (D-Day or future) non-archived items, soonest first, excluding the pinned one. */
+  next: MilestoneView[];
+  upcoming_count: number;
+  past_count: number;
+}
+
+/** Slim card content: pinned item + next CARD_NEXT_LIMIT upcoming items + two counts. */
+export function toCardSummary(items: MilestoneView[]): CardSummary {
+  const active = items.filter((m) => !m.archived);
+  const pinned = active.find((m) => m.pinned) ?? null;
+  const upcoming = active
+    .filter((m) => m.status.phase !== "milestone")
+    .sort((a, b) => a.status.target_epoch_ms - b.status.target_epoch_ms);
+  return {
+    pinned,
+    next: upcoming.filter((m) => m !== pinned).slice(0, CARD_NEXT_LIMIT),
+    upcoming_count: upcoming.length,
+    past_count: active.length - upcoming.length,
+  };
 }
 
 export type PinnedOnlyData = ListData & { pinned_only: true; total_count: number };
@@ -218,6 +249,8 @@ export function createServer(opts: ServerOptions): McpServer {
       pinned_id: pinned ? pinned.id : null,
       count: items.length,
       milestones: items,
+      card: toCardSummary(includeArchived || category ? (await listMilestones(db, userId, {})).map((r) => toMilestoneView(r, nowMs)) : items),
+      dashboard_url: opts.dashboardUrl ?? null,
     };
   };
 

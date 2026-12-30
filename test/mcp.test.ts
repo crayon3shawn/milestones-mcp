@@ -298,13 +298,29 @@ describe("MCP tools & UI resource", () => {
     assert.match(r.content[0]!.text, /pinned_only must be true or false/);
   });
 
-  test("UI supports pinned_only compact mode", async () => {
+  test("UI is the slim card: pinned + next up + Open full view, no write actions", async () => {
     const res = await rpc("resources/read", { uri: UI_URI });
     const html = ((await res.json()) as any).result.contents[0].text as string;
     assert.match(html, /pinned_only/);
-    assert.match(html, /Show all/);
-    assert.match(html, /View all/);
-    assert.match(html, /No pinned item yet/);
+    assert.match(html, /Next up/);
+    assert.match(html, /Open full view/);
+    assert.match(html, /backdrop-filter/);
+    assert.doesNotMatch(html, /create_milestone|update_milestone|delete_milestone|<form|renderFilters/);
+  });
+
+  test("list_milestones carries the card summary and the dashboard URL", async () => {
+    await call("create_milestone", { title: "Pinned", target_date: "2099-01-01", pinned: true });
+    for (const d of ["2098-01-01", "2098-02-01", "2098-03-01", "2098-04-01", "2000-01-01"]) {
+      await call("create_milestone", { title: d, target_date: d });
+    }
+    for (const args of [{}, { pinned_only: true }]) {
+      const sc = (await call("list_milestones", args)).structuredContent;
+      assert.equal(sc.dashboard_url, "https://example.test/dashboard");
+      assert.equal(sc.card.pinned.title, "Pinned");
+      assert.deepEqual(sc.card.next.map((m: any) => m.title), ["2098-01-01", "2098-02-01", "2098-03-01"]);
+      assert.equal(sc.card.upcoming_count, 5);
+      assert.equal(sc.card.past_count, 1);
+    }
   });
 
   test("other users' items return isError (not found)", async () => {
