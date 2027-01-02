@@ -17,9 +17,9 @@ export const DEFAULT_GROK_MODEL = "grok-4.7";
 export const DEFAULT_XAI_BASE_URL = "https://api.grok.com/v1";
 
 export const DEFAULT_INSTRUCTIONS =
-  "You manage the user's D-Day countdowns and milestones (future dates count down as D-N, past dates count up as D+N) through the provided tools. " +
-  "Dates are YYYY-MM-DD. Prefer list_milestones (pinned_only: true for the main countdown) before answering " +
-  "questions about remaining time, and confirm what you changed after creating or updating items.";
+  "You manage the user's Day Counts (future dates show the days left, past dates show \"Day N\" with the date itself as Day 1) through the provided tools. " +
+  "Dates are YYYY-MM-DD. Prefer list_day_counts (pinned_only: true for the main one) before answering " +
+  "questions about days, and confirm what you changed after creating or updating items.";
 
 /** Minimal shape of an MCP tool as returned by tools/list. */
 export interface McpToolLike {
@@ -64,8 +64,8 @@ export function buildRemoteMcpRequest(opts: {
       {
         type: "mcp",
         server_url: opts.serverUrl,
-        server_label: "milestones",
-        server_description: "D-Day countdowns (D-N) and milestones (D+N)",
+        server_label: "day_count",
+        server_description: "Day Counts: days left until a date, or which day it is since one",
         authorization: opts.apiKey,
       },
     ],

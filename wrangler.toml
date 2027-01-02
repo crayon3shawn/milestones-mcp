@@ -1,5 +1,5 @@
-# milestones-mcp — Cloudflare Workers + D1
-name = "milestones-mcp"
+# day-count-mcp — Cloudflare Workers + D1
+name = "day-count-mcp"
 main = "src/index.ts"
 compatibility_date = "2025-09-01"
 compatibility_flags = ["nodejs_compat"]
@@ -16,8 +16,8 @@ SINGLE_USER_ID = "owner"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "milestones-mcp"
-# Local dev works as-is. Before deploying, run `npx wrangler d1 create milestones-mcp`
+database_name = "day-count-mcp"
+# Local dev works as-is. Before deploying, run `npx wrangler d1 create day-count-mcp`
 # and replace this placeholder with the returned database_id.
 database_id = "00000000-0000-0000-0000-000000000000"
 migrations_dir = "migrations"

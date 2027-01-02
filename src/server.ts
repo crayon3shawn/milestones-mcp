@@ -5,14 +5,14 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import {
-  createMilestone,
-  deleteMilestone,
+  createDayCount,
+  deleteDayCount,
   listCategories,
-  listMilestones,
+  listDayCounts,
   NotFoundError,
   ValidationError,
-  updateMilestone,
-  type MilestoneRow,
+  updateDayCount,
+  type DayCountRow,
 } from "./db.ts";
 import pkg from "../package.json" with { type: "json" };
 import { APP_HTML } from "./ui.ts";
@@ -21,13 +21,12 @@ import {
   DEFAULT_TIMEZONE,
   isValidTimeZone,
   parseDate,
-  parseTime,
-  type MilestoneStatus,
+  type DayCountStatus,
 } from "./time.ts";
 
-export const SERVER_NAME = "milestones-mcp";
+export const SERVER_NAME = "day-count-mcp";
 export const SERVER_VERSION: string = pkg.version;
-export const UI_URI = "ui://milestones/app.html";
+export const UI_URI = "ui://day-count/app.html";
 export const UI_MIME = "text/html;profile=mcp-app";
 
 const UI_META = {
@@ -36,7 +35,7 @@ const UI_META = {
 };
 
 const TOOL_UI_META = {
-  ui: { resourceUri: UI_URI },
+  ui: { resourceUri: UI_URI, visibility: ["model"] },
   "ui/resourceUri": UI_URI,
 };
 
@@ -61,10 +60,6 @@ const dateSchema = z
   .string({ error: "date must be a string in YYYY-MM-DD format" })
   .refine((v) => parseDate(v) !== null, { message: "date must be a valid YYYY-MM-DD date, e.g. 2027-08-08" });
 
-const timeSchema = z
-  .string({ error: "time must be a string in HH:MM format" })
-  .refine((v) => parseTime(v) !== null, { message: "time must be HH:MM (24-hour clock), e.g. 09:30" });
-
 const tzSchema = z
   .string({ error: "timezone must be a string" })
   .refine((v) => isValidTimeZone(v), { message: "timezone must be a valid IANA time zone, e.g. Europe/London" });
@@ -80,11 +75,10 @@ const categorySchema = z.string().trim().max(50, "category must be at most 50 ch
 
 // ---------- Output shapes ----------
 
-export interface MilestoneView {
+export interface DayCountView {
   id: number;
   title: string;
-  target_date: string;
-  target_time: string | null;
+  date: string;
   timezone: string;
   note: string | null;
   category: string | null;
@@ -92,15 +86,14 @@ export interface MilestoneView {
   archived: boolean;
   created_at: string;
   updated_at: string;
-  status: MilestoneStatus;
+  status: DayCountStatus;
 }
 
-export function toMilestoneView(m: MilestoneRow, nowMs: number): MilestoneView {
+export function toDayCountView(m: DayCountRow, nowMs: number): DayCountView {
   return {
     id: m.id,
     title: m.title,
-    target_date: m.target_date,
-    target_time: m.target_time,
+    date: m.date,
     timezone: m.timezone,
     note: m.note,
     category: m.category,
@@ -112,8 +105,8 @@ export function toMilestoneView(m: MilestoneRow, nowMs: number): MilestoneView {
   };
 }
 
-function describe(v: MilestoneView): string {
-  const parts = [`${v.pinned ? "📌 " : ""}#${v.id} ${v.title}`, v.status.date_text, v.status.summary];
+function describe(v: DayCountView): string {
+  const parts = [`${v.pinned ? "📌 " : ""}#${v.id} ${v.title}`, v.status.date_text, v.status.label];
   if (v.category) parts.push(`category: ${v.category}`);
   if (v.archived) parts.push("archived");
   return parts.join(" | ");
@@ -128,7 +121,7 @@ export function errorResult(err: unknown): CallToolResult {
   let message: string;
   if (err instanceof NotFoundError || err instanceof ValidationError) {
     message = err.message;
-  } else if (err instanceof Error && /UNIQUE constraint failed: milestones\.user_id/i.test(err.message)) {
+  } else if (err instanceof Error && /UNIQUE constraint failed: day_counts\.user_id/i.test(err.message)) {
     message = "Only one item per user can be pinned; please retry.";
   } else {
     console.error("tool error", err);
@@ -157,58 +150,76 @@ export interface ListData {
   categories: string[];
   pinned_id: number | null;
   count: number;
-  milestones: MilestoneView[];
-  /** Glance-only summary rendered by the slim chat card. */
+  day_counts: DayCountView[];
+  /** What the chat card shows. */
   card?: CardSummary;
+  /** How the card first looks; the user can switch on the card. */
+  card_style?: "calendar" | "flip";
   dashboard_url?: string | null;
 }
 
-/** Max rows in the card's "Next up" list. */
-export const CARD_NEXT_LIMIT = 3;
-
-export interface CardSummary {
-  pinned: MilestoneView | null;
-  /** Next upcoming (D-Day or future) non-archived items, soonest first, excluding the pinned one. */
-  next: MilestoneView[];
-  upcoming_count: number;
-  past_count: number;
+/**
+ * Display order everywhere: pinned first, then today and countdowns (soonest first),
+ * then Day N items (most recent date first), then archived ones.
+ */
+export function sortDayCounts(items: DayCountView[]): DayCountView[] {
+  const group = (m: DayCountView) => (m.archived ? 3 : m.pinned ? 0 : m.status.phase === "day_n" ? 2 : 1);
+  return [...items].sort((a, b) => group(a) - group(b) || a.status.count - b.status.count || a.id - b.id);
 }
 
-/** Slim card content: pinned item + next CARD_NEXT_LIMIT upcoming items + two counts. */
-export function toCardSummary(items: MilestoneView[]): CardSummary {
-  const active = items.filter((m) => !m.archived);
-  const pinned = active.find((m) => m.pinned) ?? null;
-  const upcoming = active
-    .filter((m) => m.status.phase !== "milestone")
-    .sort((a, b) => a.status.target_epoch_ms - b.status.target_epoch_ms);
+/** Max calendar pages on the card: in the overview, and when specific items were asked for. */
+export const CARD_OTHERS_LIMIT = 3;
+export const CARD_SELECTED_LIMIT = 12;
+
+export type CardChange = "created" | "updated" | "deleted";
+
+export interface CardSummary {
+  /** Set when the card shows the item a tool has just changed. */
+  change: CardChange | null;
+  pinned: DayCountView | null;
+  others: DayCountView[];
+  /** All of the user's non-archived items, shown or not. */
+  total: number;
+}
+
+/** Overview card: the pinned item and the first few others. */
+export function toCardSummary(items: DayCountView[]): CardSummary {
+  const active = sortDayCounts(items.filter((m) => !m.archived));
+  return { ...toSelectedCard(active, active.length), others: active.filter((m) => !m.pinned).slice(0, CARD_OTHERS_LIMIT) };
+}
+
+/** Card for exactly these items: the ones asked for, or the one just changed. */
+export function toSelectedCard(items: DayCountView[], total: number, change: CardChange | null = null): CardSummary {
+  const sorted = sortDayCounts(items);
   return {
-    pinned,
-    next: upcoming.filter((m) => m !== pinned).slice(0, CARD_NEXT_LIMIT),
-    upcoming_count: upcoming.length,
-    past_count: active.length - upcoming.length,
+    change,
+    pinned: sorted.find((m) => m.pinned) ?? null,
+    others: sorted.filter((m) => !m.pinned).slice(0, CARD_SELECTED_LIMIT),
+    total,
   };
 }
 
 export type PinnedOnlyData = ListData & { pinned_only: true; total_count: number };
 
-/** Compact mode: keep only the pinned (non-archived) item; milestones is empty when nothing is pinned. */
+/** Compact mode: keep only the pinned (non-archived) item; day_counts is empty when nothing is pinned. */
 export function toPinnedOnly(data: ListData): PinnedOnlyData {
-  const pinned = data.milestones.find((m) => m.pinned && !m.archived) ?? null;
+  const pinned = data.day_counts.find((m) => m.pinned && !m.archived) ?? null;
   return {
     ...data,
     pinned_only: true,
     pinned_id: pinned ? pinned.id : null,
     total_count: data.count,
     count: pinned ? 1 : 0,
-    milestones: pinned ? [pinned] : [],
+    day_counts: pinned ? [pinned] : [],
+    card: toSelectedCard(pinned ? [pinned] : [], data.card?.total ?? data.count),
   };
 }
 
 export function pinnedOnlyText(data: PinnedOnlyData): string {
-  const pinned = data.milestones[0];
+  const pinned = data.day_counts[0];
   if (pinned) return `Pinned item:\n${describe(pinned)}`;
   return data.total_count
-    ? `No item is pinned yet (${data.total_count} item${data.total_count === 1 ? "" : "s"} in total). Use update_milestone with pinned: true, or list all items instead.`
+    ? `No item is pinned yet (${data.total_count} item${data.total_count === 1 ? "" : "s"} in total). Use update_day_count with pinned: true, or list all items instead.`
     : "No item is pinned yet, and there are no items.";
 }
 
@@ -221,11 +232,11 @@ export function createServer(opts: ServerOptions): McpServer {
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION });
 
   server.registerResource(
-    "milestones-app",
+    "day-count-app",
     UI_URI,
     {
-      title: "D-Day Countdowns & Milestones",
-      description: "Interactive card for D-Day countdowns (D-N) and milestones (D+N)",
+      title: "Day Count",
+      description: "Interactive card showing days left until a date, or which day it is since one",
       mimeType: UI_MIME,
       _meta: { ui: UI_META },
     },
@@ -234,10 +245,20 @@ export function createServer(opts: ServerOptions): McpServer {
     }),
   );
 
-  const buildList = async (includeArchived: boolean, category?: string): Promise<ListData> => {
+  const buildList = async (filter: { includeArchived?: boolean; category?: string; query?: string; ids?: number[] } = {}): Promise<ListData> => {
     const nowMs = now();
-    const rows = await listMilestones(db, userId, { includeArchived, category: category || null });
-    const items = rows.map((r) => toMilestoneView(r, nowMs));
+    const { category, ids } = filter;
+    const query = filter.query?.toLowerCase();
+    const includeArchived = !!filter.includeArchived;
+    const all = sortDayCounts((await listDayCounts(db, userId, { includeArchived: true })).map((r) => toDayCountView(r, nowMs)));
+    // An item named by id is shown even when it is archived
+    const items = all.filter(
+      (m) =>
+        (ids ? ids.includes(m.id) : includeArchived || !m.archived) &&
+        (!category || m.category === category) &&
+        (!query || m.title.toLowerCase().includes(query)),
+    );
+    const selected = !!(ids || query || category || includeArchived);
     const categories = await listCategories(db, userId);
     const pinned = items.find((i) => i.pinned) ?? null;
     return {
@@ -248,42 +269,74 @@ export function createServer(opts: ServerOptions): McpServer {
       categories,
       pinned_id: pinned ? pinned.id : null,
       count: items.length,
-      milestones: items,
-      card: toCardSummary(includeArchived || category ? (await listMilestones(db, userId, {})).map((r) => toMilestoneView(r, nowMs)) : items),
+      day_counts: items,
+      card: selected ? toSelectedCard(items, all.filter((m) => !m.archived).length) : toCardSummary(items),
       dashboard_url: opts.dashboardUrl ?? null,
     };
   };
 
+  /** Structured result of a change: the card shows just the changed item. */
+  const changed = async (change: CardChange, view: DayCountView) => ({
+    card: toSelectedCard([view], (await listDayCounts(db, userId)).length, change),
+    dashboard_url: opts.dashboardUrl ?? null,
+  });
+
   server.registerTool(
-    "list_milestones",
+    "list_day_counts",
     {
-      title: "List D-Day items",
+      title: "List Day Counts",
       description:
-        "List the user's D-Day date nodes as an interactive card. Each item is labelled by calendar-date difference in its time zone: " +
-        "future dates are countdowns (D-N), today is D-Day, past dates are milestones (D+N). Archived items are excluded by default. " +
-        "When the user only wants their main countdown / compact view (e.g. \"how many days until my main D-Day?\"), pass pinned_only: true " +
-        "to return just the pinned item as a compact card; if nothing is pinned, only a hint is returned (no full list).",
+        "List the user's Day Counts as an interactive card. A future date shows the days left (the day before is \"1 day left\"), the date itself is \"Today\", " +
+        "and a past date shows \"Day N\" with the date itself counted as Day 1. Archived items are excluded by default. " +
+        "When the user only wants their main Day Count / compact view (e.g. \"how many days have I been in Australia?\" when that is pinned), pass pinned_only: true " +
+        "to return just the pinned item as a compact card; if nothing is pinned, only a hint is returned (no full list). " +
+        "When the user asks about specific items, pass query (part of the title) or ids so the card shows only those. " +
+        "create_day_count, update_day_count and delete_day_count already show the changed item on a card; after changing several items, " +
+        "one call with all their ids shows them together.",
       inputSchema: {
+        ids: z
+          .array(idSchema("ids"), { error: "ids must be a list of item ids" })
+          .min(1, "ids must not be empty")
+          .max(50, "ids must have at most 50 entries")
+          .optional()
+          .describe("Show only these items, archived ones included"),
+        query: z
+          .string({ error: "query must be a string" })
+          .trim()
+          .max(200, "query must be at most 200 characters")
+          .optional()
+          .describe("Show only items whose title contains this text (case-insensitive)"),
+        card_style: z
+          .enum(["calendar", "flip"], { error: 'card_style must be "calendar" or "flip"' })
+          .optional()
+          .describe('Default "calendar": every item is a calendar page. "flip" shows the first item as a flip clock; use it only when the user asks for that look'),
         include_archived: z.boolean({ error: "include_archived must be true or false" }).optional(),
         category: categorySchema.optional(),
         pinned_only: z
           .boolean({ error: "pinned_only must be true or false" })
           .optional()
-          .describe("Default false. When true, return only the pinned item (compact card); include_archived and category are ignored"),
+          .describe("Default false. When true, return only the pinned item (compact card); all other filters are ignored"),
       },
       annotations: { readOnlyHint: true },
-      _meta: TOOL_UI_META,
+      // The only tool the card itself calls; some hosts (Grok) require "app" to be listed explicitly
+      _meta: { ...TOOL_UI_META, ui: { ...TOOL_UI_META.ui, visibility: ["model", "app"] } },
     },
-    async ({ include_archived, category, pinned_only }) => {
+    async ({ ids, query, include_archived, category, pinned_only, card_style }) => {
       try {
         if (pinned_only) {
-          const compact = toPinnedOnly(await buildList(false));
-          return ok(pinnedOnlyText(compact), compact as unknown as Record<string, unknown>);
+          const compact = toPinnedOnly(await buildList());
+          return ok(pinnedOnlyText(compact), { ...compact, card_style: card_style ?? "calendar" });
         }
-        const data = await buildList(!!include_archived, category);
-        const lines = data.milestones.map(describe);
-        const text = lines.length ? `${lines.length} item${lines.length === 1 ? "" : "s"}:\n${lines.join("\n")}` : "No items yet.";
-        return ok(text, data as unknown as Record<string, unknown>);
+        const data = await buildList({ ids, query, category, includeArchived: include_archived });
+        const lines = data.day_counts.map(describe);
+        const missing = (ids ?? []).filter((id) => !data.day_counts.some((m) => m.id === id));
+        const text =
+          (lines.length
+            ? `${lines.length} item${lines.length === 1 ? "" : "s"}:\n${lines.join("\n")}`
+            : ids || query || category
+              ? "No matching items."
+              : "No items yet.") + (missing.length ? `\nNot shown (no match): ${missing.map((id) => `#${id}`).join(", ")}` : "");
+        return ok(text, { ...data, card_style: card_style ?? "calendar" });
       } catch (err) {
         return errorResult(err);
       }
@@ -291,34 +344,33 @@ export function createServer(opts: ServerOptions): McpServer {
   );
 
   server.registerTool(
-    "create_milestone",
+    "create_day_count",
     {
-      title: "Create D-Day item",
+      title: "Create Day Count",
       description:
-        "Create a D-Day date node. A future date counts down (D-N), today is D-Day, and once the date passes it automatically becomes a milestone (D+N).",
+        "Create a Day Count for one date. A future date counts down the days left; a past date counts up as \"Day N\", with the date itself as Day 1. A countdown switches to Day N by itself once the date passes.",
       inputSchema: {
         title: titleSchema,
-        target_date: dateSchema.describe("Target date YYYY-MM-DD"),
-        target_time: timeSchema.optional().describe("Optional time HH:MM (defaults to 00:00)"),
+        date: dateSchema.describe("The date to count to or from, YYYY-MM-DD"),
         timezone: tzSchema.optional().describe(`IANA time zone, default ${defaultTz}`),
         note: noteSchema.optional(),
         category: categorySchema.optional().describe("Category, e.g. Visa, License, Life, Benefits"),
         pinned: z.boolean({ error: "pinned must be true or false" }).optional().describe("Pin as the main widget item (unpins the previous one)"),
       },
+      _meta: TOOL_UI_META,
     },
     async (args) => {
       try {
-        const row = await createMilestone(db, userId, {
+        const row = await createDayCount(db, userId, {
           title: args.title,
-          target_date: args.target_date,
-          target_time: args.target_time ?? null,
+          date: args.date,
           timezone: args.timezone ?? defaultTz,
           note: blankToNull(args.note) ?? null,
           category: blankToNull(args.category) ?? null,
           pinned: !!args.pinned,
         });
-        const view = toMilestoneView(row, now());
-        return ok(`Created: ${describe(view)}`, { milestone: view });
+        const view = toDayCountView(row, now());
+        return ok(`Created: ${describe(view)}`, { day_count: view, ...(await changed("created", view)) });
       } catch (err) {
         return errorResult(err);
       }
@@ -326,40 +378,39 @@ export function createServer(opts: ServerOptions): McpServer {
   );
 
   server.registerTool(
-    "update_milestone",
+    "update_day_count",
     {
-      title: "Update D-Day item",
+      title: "Update Day Count",
       description:
-        "Update an item's fields; also used to pin/unpin (pinned) and archive/unarchive (archived). Pass null or an empty string to clear target_time, note or category.",
+        "Update an item's fields; also used to pin/unpin (pinned) and archive/unarchive (archived). Pass null or an empty string to clear note or category.",
       inputSchema: {
         id: idSchema("id"),
         title: titleSchema.optional(),
-        target_date: dateSchema.optional(),
-        target_time: z.union([timeSchema, z.literal(""), z.null()]).optional(),
+        date: dateSchema.optional(),
         timezone: tzSchema.optional(),
         note: z.union([noteSchema, z.null()]).optional(),
         category: z.union([categorySchema, z.null()]).optional(),
         pinned: z.boolean({ error: "pinned must be true or false" }).optional(),
         archived: z.boolean({ error: "archived must be true or false" }).optional(),
       },
+      _meta: TOOL_UI_META,
     },
     async ({ id, ...patch }) => {
       try {
         if (patch.pinned === true && patch.archived === true) {
           return errorResult(new ValidationError("An item cannot be pinned and archived at the same time"));
         }
-        const row = await updateMilestone(db, userId, id, {
+        const row = await updateDayCount(db, userId, id, {
           title: patch.title,
-          target_date: patch.target_date,
-          target_time: blankToNull(patch.target_time),
+          date: patch.date,
           timezone: patch.timezone,
           note: blankToNull(patch.note),
           category: blankToNull(patch.category),
           pinned: patch.pinned,
           archived: patch.archived,
         });
-        const view = toMilestoneView(row, now());
-        return ok(`Updated: ${describe(view)}`, { milestone: view });
+        const view = toDayCountView(row, now());
+        return ok(`Updated: ${describe(view)}`, { day_count: view, ...(await changed("updated", view)) });
       } catch (err) {
         return errorResult(err);
       }
@@ -367,17 +418,18 @@ export function createServer(opts: ServerOptions): McpServer {
   );
 
   server.registerTool(
-    "delete_milestone",
+    "delete_day_count",
     {
-      title: "Delete D-Day item",
-      description: "Permanently delete an item (cannot be undone). To hide it temporarily, archive it with update_milestone instead.",
+      title: "Delete Day Count",
+      description: "Permanently delete an item (cannot be undone). To hide it temporarily, archive it with update_day_count instead.",
       inputSchema: { id: idSchema("id") },
       annotations: { destructiveHint: true },
+      _meta: TOOL_UI_META,
     },
     async ({ id }) => {
       try {
-        const row = await deleteMilestone(db, userId, id);
-        return ok(`Deleted: #${row.id} ${row.title}`, { deleted_id: row.id });
+        const row = await deleteDayCount(db, userId, id);
+        return ok(`Deleted: #${row.id} ${row.title}`, { deleted_id: row.id, ...(await changed("deleted", toDayCountView(row, now()))) });
       } catch (err) {
         return errorResult(err);
       }

@@ -1,7 +1,7 @@
 /**
- * Talk to your milestones with Grok.
+ * Talk to your Day Counts with Grok.
  *
- *   XAI_API_KEY=xai-... MILESTONES_API_KEY=msk_... npm run grok -- "How many days until my exam?"
+ *   XAI_API_KEY=xai-... DAY_COUNT_API_KEY=dck_... npm run grok -- "How many days until my exam?"
  *
  * Default (bridge) mode connects to the MCP server itself — works with `npm run dev`
  * on localhost — and lets Grok call its tools via function calling.
@@ -11,8 +11,8 @@
  *
  * Env:
  *   XAI_API_KEY          required
- *   MILESTONES_API_KEY   required (an msk_... key or your API_KEY secret)
- *   MILESTONES_MCP_URL   default http://localhost:8787/mcp
+ *   DAY_COUNT_API_KEY   required (an dck_... key or your API_KEY secret)
+ *   DAY_COUNT_MCP_URL   default http://localhost:8787/mcp
  *   GROK_MODEL           default grok-4.7
  *   XAI_BASE_URL         default https://api.grok.com/v1
  */
@@ -40,14 +40,14 @@ const remote = args.includes("--remote");
 const prompt = args.filter((a) => a !== "--remote").join(" ") || "What is my pinned countdown, and how long is left?";
 
 const xaiKey = need("XAI_API_KEY");
-const mcpKey = need("MILESTONES_API_KEY");
-const mcpUrl = process.env.MILESTONES_MCP_URL || "http://localhost:8787/mcp";
+const mcpKey = need("DAY_COUNT_API_KEY");
+const mcpUrl = process.env.DAY_COUNT_MCP_URL || "http://localhost:8787/mcp";
 const model = process.env.GROK_MODEL || undefined;
 const baseUrl = process.env.XAI_BASE_URL || undefined;
 
 if (remote) {
   if (/localhost|127\.0\.0\.1/.test(mcpUrl)) {
-    console.error("--remote needs a public MILESTONES_MCP_URL (Grok's servers cannot reach localhost).");
+    console.error("--remote needs a public DAY_COUNT_MCP_URL (Grok's servers cannot reach localhost).");
     process.exit(1);
   }
   const res = await postResponses(buildRemoteMcpRequest({ model, prompt, serverUrl: mcpUrl, apiKey: mcpKey }), {

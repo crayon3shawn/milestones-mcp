@@ -24,7 +24,7 @@ if (!/^[A-Za-z0-9_.@-]{1,64}$/.test(userId)) {
 
 const sqlString = (s) => `'${String(s).replaceAll("'", "''")}'`;
 
-const key = `msk_${randomBytes(32).toString("base64url")}`;
+const key = `dck_${randomBytes(32).toString("base64url")}`;
 const hash = createHash("sha256").update(key).digest("hex");
 
 const sql =
@@ -42,22 +42,22 @@ console.log(`SHA-256：${hash}`);
 console.log("");
 if (apply) {
   console.log(`寫入 D1（${target}）…`);
-  const r = spawnSync("npx", ["wrangler", "d1", "execute", "milestones-mcp", target, "--command", sql], {
+  const r = spawnSync("npx", ["wrangler", "d1", "execute", "day-count-mcp", target, "--command", sql], {
     stdio: "inherit",
   });
   if (r.status !== 0) {
     console.error("寫入失敗；請確認已執行 migrations，或改用下面印出的指令手動寫入。");
-    console.log(`npx wrangler d1 execute milestones-mcp ${target} --command "${sql.replaceAll('"', '\\"')}"`);
+    console.log(`npx wrangler d1 execute day-count-mcp ${target} --command "${sql.replaceAll('"', '\\"')}"`);
     process.exit(r.status ?? 1);
   }
   console.log("已寫入。");
 } else {
   console.log("寫入 D1（或加上 --apply 自動執行）：");
-  console.log(`npx wrangler d1 execute milestones-mcp ${target} --command "${sql.replaceAll('"', '\\"')}"`);
+  console.log(`npx wrangler d1 execute day-count-mcp ${target} --command "${sql.replaceAll('"', '\\"')}"`);
 }
 console.log("");
 console.log("撤銷此 key：");
 console.log(
-  `npx wrangler d1 execute milestones-mcp ${target} --command "UPDATE api_keys SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE key_hash = '${hash}';"`,
+  `npx wrangler d1 execute day-count-mcp ${target} --command "UPDATE api_keys SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE key_hash = '${hash}';"`,
 );
 console.log("");

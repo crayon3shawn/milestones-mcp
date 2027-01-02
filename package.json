@@ -1,9 +1,9 @@
 {
-  "name": "milestones-mcp",
-  "version": "0.1.0",
+  "name": "day-count-mcp",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "D-Day countdown & milestone MCP App: future dates count down (D-N), past dates become milestones (D+N). Cloudflare Workers + D1, with a Grok agent example.",
+  "description": "Day Count MCP App: how many days until a date, or which day it is since one. Cloudflare Workers + D1, with a Grok agent example.",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
@@ -12,8 +12,8 @@
     "lint": "biome lint",
     "test": "node --test --test-reporter=spec --experimental-strip-types --disable-warning=ExperimentalWarning \"test/**/*.test.ts\"",
     "check": "npm run typecheck && npm run lint && npm test",
-    "db:migrate:local": "wrangler d1 migrations apply milestones-mcp --local",
-    "db:migrate:remote": "wrangler d1 migrations apply milestones-mcp --remote",
+    "db:migrate:local": "wrangler d1 migrations apply day-count-mcp --local",
+    "db:migrate:remote": "wrangler d1 migrations apply day-count-mcp --remote",
     "key:new": "node scripts/create-api-key.mjs",
     "setup:local": "npm run db:migrate:local && npm run key:new -- owner local-dev --apply",
     "grok": "node --experimental-strip-types --disable-warning=ExperimentalWarning examples/grok-agent.ts"
@@ -34,7 +34,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/crayon3shawn/milestones-mcp"
+    "url": "https://github.com/crayon3shawn/day-count-mcp"
   },
   "keywords": [
     "mcp",
