@@ -1,7 +1,7 @@
 /**
  * ui://day-count/app.html: the glance-only MCP Apps card. It shows an overview,
- * the items the user asked for, or the item a tool has just changed: the pinned item as a flip clock,
- * others as calendar pages, plus a link to GET /dashboard. Read-only; editing happens via tools.
+ * the items the user asked for, or the item a tool has just changed, all as calendar pages,
+ * plus a link to GET /dashboard. The first item can be switched to a flip clock (button or card_style). Read-only; editing happens via tools.
  * Self-contained, no external CDN. Talks to the host over postMessage JSON-RPC:
  *   ui/initialize -> ui/notifications/initialized, receives ui/notifications/tool-result,
  *   calls tools via tools/call, reports height via ui/notifications/size-changed.
@@ -25,10 +25,13 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
   .deleted .flip, .deleted .page { opacity: 0.55; }
   .deleted .flip-title, .deleted .page-title { text-decoration: line-through; }
   .pages { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+  .pages.n3 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .pages.n4 { grid-template-columns: 1fr 1fr; }
   .flip + .pages { margin-top: 12px; }
   .page-num { font-size: min(38px, 27cqw); }
   .page:only-child .page-num { font-size: min(72px, 27cqw); }
-  .open-full { display: block; margin-top: 12px; padding: 9px 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); font-weight: 600; text-align: center; text-decoration: none; }
+  .foot { display: flex; gap: 8px; margin-top: 12px; }
+  .foot > * { flex: 1; padding: 9px 12px; font-size: 14px; cursor: pointer; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); font-weight: 600; text-align: center; text-decoration: none; }
 </style>
 </head>
 <body>
@@ -94,6 +97,7 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
     var sc = result.structuredContent;
     if (sc && sc.card) {
       state.data = sc;
+      state.flip = sc.card_style === "flip";
       state.error = null;
       render();
     } else if (result.isError) {
@@ -133,18 +137,31 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
     app.className = card.change || "";
     if (card.change) app.appendChild(h("div", "change", t(card.change)));
     if (!card.pinned && !card.others.length) app.appendChild(h("div", "empty", t(card.total ? "noMatch" : "emptyAll")));
-    if (card.pinned) app.appendChild(flipClock(card.pinned, "div"));
-    if (card.others.length) {
-      var pages = h("div", "pages");
-      card.others.forEach(function (it) { pages.appendChild(calendarPage(it, "div")); });
+    var items = (card.pinned ? [card.pinned] : []).concat(card.others);
+    var pageItems = items;
+    if (state.flip && items.length) {
+      app.appendChild(flipClock(items[0], "div"));
+      pageItems = items.slice(1);
+    }
+    if (pageItems.length) {
+      var pages = h("div", "pages n" + pageItems.length);
+      pageItems.forEach(function (it) { pages.appendChild(calendarPage(it, "div")); });
       app.appendChild(pages);
+    }
+    var foot = h("div", "foot");
+    app.appendChild(foot);
+    if (items.length) {
+      var toggle = h("button", "", t(state.flip ? "useCalendar" : "useFlip"));
+      toggle.type = "button";
+      toggle.addEventListener("click", function () { state.flip = !state.flip; render(); app.querySelector(".foot button").focus({ preventScroll: true }); });
+      foot.appendChild(toggle);
     }
     var url = state.data.dashboard_url;
     if (url) {
-      var a = h("a", "open-full", t("openFull", { n: card.total }));
+      var a = h("a", "", t("openFull", { n: card.total }));
       a.href = url; a.target = "_blank"; a.rel = "noopener";
       a.addEventListener("click", function (e) { openLink(e, url); });
-      app.appendChild(a);
+      foot.appendChild(a);
     }
     reportSize();
   }

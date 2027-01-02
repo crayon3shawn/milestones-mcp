@@ -153,6 +153,8 @@ export interface ListData {
   day_counts: DayCountView[];
   /** What the chat card shows. */
   card?: CardSummary;
+  /** How the card first looks; the user can switch on the card. */
+  card_style?: "calendar" | "flip";
   dashboard_url?: string | null;
 }
 
@@ -304,6 +306,10 @@ export function createServer(opts: ServerOptions): McpServer {
           .max(200, "query must be at most 200 characters")
           .optional()
           .describe("Show only items whose title contains this text (case-insensitive)"),
+        card_style: z
+          .enum(["calendar", "flip"], { error: 'card_style must be "calendar" or "flip"' })
+          .optional()
+          .describe('Default "calendar": every item is a calendar page. "flip" shows the first item as a flip clock; use it only when the user asks for that look'),
         include_archived: z.boolean({ error: "include_archived must be true or false" }).optional(),
         category: categorySchema.optional(),
         pinned_only: z
@@ -315,11 +321,11 @@ export function createServer(opts: ServerOptions): McpServer {
       // The only tool the card itself calls; some hosts (Grok) require "app" to be listed explicitly
       _meta: { ...TOOL_UI_META, ui: { ...TOOL_UI_META.ui, visibility: ["model", "app"] } },
     },
-    async ({ ids, query, include_archived, category, pinned_only }) => {
+    async ({ ids, query, include_archived, category, pinned_only, card_style }) => {
       try {
         if (pinned_only) {
           const compact = toPinnedOnly(await buildList());
-          return ok(pinnedOnlyText(compact), compact as unknown as Record<string, unknown>);
+          return ok(pinnedOnlyText(compact), { ...compact, card_style: card_style ?? "calendar" });
         }
         const data = await buildList({ ids, query, category, includeArchived: include_archived });
         const lines = data.day_counts.map(describe);
@@ -330,7 +336,7 @@ export function createServer(opts: ServerOptions): McpServer {
             : ids || query || category
               ? "No matching items."
               : "No items yet.") + (missing.length ? `\nNot shown (no match): ${missing.map((id) => `#${id}`).join(", ")}` : "");
-        return ok(text, data as unknown as Record<string, unknown>);
+        return ok(text, { ...data, card_style: card_style ?? "calendar" });
       } catch (err) {
         return errorResult(err);
       }

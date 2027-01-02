@@ -4,7 +4,7 @@
 
 A remote **MCP server + interactive MCP App** that counts days, running on **Cloudflare Workers + D1**, with a ready-to-run **Grok agent**.
 
-Each item is one date. Before it you see how many days are left, on the day it says **Today**, and afterwards it shows which day it is, with the date itself as **Day 1**. Ask *"how many days have I been in Australia?"* and the assistant answers from live data. In an MCP Apps-capable client it also renders a card: the pinned item as a flip clock and the others as calendar pages.
+Each item is one date. Before it you see how many days are left, on the day it says **Today**, and afterwards it shows which day it is, with the date itself as **Day 1**. Ask *"how many days have I been in Australia?"* and the assistant answers from live data. In an MCP Apps-capable client it also renders a card with a calendar page per item.
 
 It is a record of days, not a reminder or task tool. The terms are defined in [`CONTEXT.md`](CONTEXT.md).
 
@@ -25,9 +25,9 @@ Countdowns are a tiny problem, but a good test bed for what a modern MCP server 
 
 - **One model**: `35 days left` before the date, `Today` on the day, `Day 2` the day after. An item moves between them by itself.
 - **Calendar-accurate**: the count is the calendar-date difference in the item's own time zone, not `floor(ms / 86400000)`, so it changes exactly at local midnight.
-- **Chat card**: an overview (the pinned item and up to 3 others), only the items you asked about, or the item the assistant has just added, updated or deleted. It links to `/dashboard` and is read-only; editing goes through the tools.
+- **Chat card**: an overview (the pinned item and up to 3 others), only the items you asked about, or the item the assistant has just added, updated or deleted. Every item is a calendar page; a button (or `card_style: "flip"`) turns the first one into a flip clock. It links to `/dashboard` and is read-only; editing goes through the tools.
 - **Web dashboard** (`GET /dashboard`, read-only): every item, details and notes on click, a light/dark switch, and archived items on request. Protected by Cloudflare Access (see below).
-- **Pinned item**: one per user, shown as the flip clock; `pinned_only: true` returns just that item.
+- **Pinned item**: one per user, shown first, and as a flip clock on the dashboard; `pinned_only: true` returns just that item.
 - **Categories & archive**: optional labels; archived items are hidden by default.
 - **Time-zone aware**: an IANA zone per item (default `UTC`, set `DEFAULT_TIMEZONE`).
 - **English and 繁體中文**: the card follows the host's `hostContext.locale`, the dashboard the browser language.
@@ -117,7 +117,7 @@ test/         node:test, using node:sqlite as a D1 stand-in with the real migrat
 
 | Tool | Description | Key params |
 | --- | --- | --- |
-| `list_day_counts` | List items as an interactive card + `structuredContent` | `query?` (part of a title), `ids?`, `category?`, `include_archived?`, `pinned_only?` (default `false`) |
+| `list_day_counts` | List items as an interactive card + `structuredContent` | `query?` (part of a title), `ids?`, `category?`, `include_archived?`, `pinned_only?` (default `false`), `card_style?` (`calendar` \| `flip`) |
 | `create_day_count` | Create an item | `title`, `date` (`YYYY-MM-DD`), `timezone?`, `note?`, `category?`, `pinned?` |
 | `update_day_count` | Update fields, pin/unpin, archive/unarchive (`null` clears `note` or `category`) | `id`, any field, `pinned?`, `archived?` |
 | `delete_day_count` | Permanently delete an item | `id` |

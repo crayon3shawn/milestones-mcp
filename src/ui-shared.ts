@@ -1,8 +1,8 @@
 /**
  * Shared by the chat card (src/ui.ts) and the dashboard (src/dashboard.ts): colours, the two
  * count styles and the browser-side day math.
- *   - pinned item: flip-clock tiles (.flip)
- *   - every other item: a calendar page (.page)
+ *   - a calendar page (.page): every item on the card, and all but the pinned one on the dashboard
+ *   - flip-clock tiles (.flip): the pinned item on the dashboard, and an option on the card
  *
  * Both strings are embedded in inline <style>/<script> blocks, so they must not contain
  * backticks or dollar-brace sequences. The dashboard CSP forbids style="" attributes;
@@ -30,7 +30,7 @@ export const SHARED_CSS = String.raw`
   .empty, .loading, .error { color: var(--muted); text-align: center; padding: 20px 0; }
   .error { color: var(--error); }
 
-  /* Pinned item: flip clock */
+  /* Flip clock */
   .flip {
     display: block; width: 100%; border: 0; border-radius: 20px; padding: 20px 16px 22px; text-align: center;
     background: #22211f; color: #f4f2ee; container-type: inline-size;
@@ -49,7 +49,7 @@ export const SHARED_CSS = String.raw`
   @keyframes flip-in { from { transform: perspective(600px) rotateX(-90deg); } to { transform: none; } }
   @media (prefers-reduced-motion: reduce) { .tile { animation: none; } }
 
-  /* Every other item: calendar page */
+  /* Calendar page */
   .pages { display: grid; gap: 12px; }
   .page {
     display: flex; flex-direction: column; width: 100%; min-width: 0; padding: 0 0 14px; overflow: hidden; text-align: center; container-type: inline-size;
@@ -72,7 +72,7 @@ export const SHARED_JS = String.raw`
       loading: "Loading…", openInHost: "Open this card in a client that supports MCP Apps.",
       loadFailed: "Could not load your Day Counts. Reload to try again.",
       emptyAll: "No Day Counts yet.", noMatch: "Nothing to show here.",
-      created: "Added", updated: "Updated", deleted: "Deleted", openFull: "View all ({n})", archivedEmpty: "Nothing is archived.",
+      created: "Added", updated: "Updated", deleted: "Deleted", openFull: "View all ({n})", useFlip: "Flip clock", useCalendar: "Calendar", archivedEmpty: "Nothing is archived.",
       showArchived: "Show archived", archived: "Archived", dark: "Dark", light: "Light", close: "Close",
       category: "Category", timezone: "Time zone",
       labelLeft: "{n} days left", labelLeft1: "1 day left", labelToday: "Today", labelDay: "Day {n}",
@@ -89,7 +89,7 @@ export const SHARED_JS = String.raw`
       loading: "載入中…", openInHost: "請在支援 MCP Apps 的客戶端中開啟此卡片。",
       loadFailed: "無法載入資料，請重新整理再試一次。",
       emptyAll: "還沒有任何日子。", noMatch: "沒有符合的日子。",
-      created: "已新增", updated: "已更新", deleted: "已刪除", openFull: "查看全部（{n}）", archivedEmpty: "沒有封存的日子。",
+      created: "已新增", updated: "已更新", deleted: "已刪除", openFull: "查看全部（{n}）", useFlip: "翻頁鐘", useCalendar: "日曆", archivedEmpty: "沒有封存的日子。",
       showArchived: "顯示封存", archived: "封存", dark: "深色", light: "淺色", close: "關閉",
       category: "分類", timezone: "時區",
       labelLeft: "還有 {n} 天", labelLeft1: "還有 1 天", labelToday: "今日", labelDay: "第 {n} 天",

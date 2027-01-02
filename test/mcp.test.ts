@@ -285,10 +285,10 @@ describe("MCP tools & UI resource", () => {
     assert.match(r.content[0]!.text, /pinned_only must be true or false/);
   });
 
-  test("UI is the read-only card: flip clock, calendar pages and a dashboard link", async () => {
+  test("UI is the read-only card: calendar pages, a flip clock option and a dashboard link", async () => {
     const res = await rpc("resources/read", { uri: UI_URI });
     const html = ((await res.json()) as any).result.contents[0].text as string;
-    assert.match(html, /flipClock\(card\.pinned/);
+    assert.match(html, /if \(state\.flip && items\.length\)/);
     assert.match(html, /calendarPage\(it/);
     assert.match(html, /dashboard_url/);
     assert.doesNotMatch(html, /create_day_count|update_day_count|delete_day_count|<form|renderFilters/);
@@ -305,6 +305,8 @@ describe("MCP tools & UI resource", () => {
     ] as const) {
       const sc = (await call("list_day_counts", args)).structuredContent;
       assert.equal(sc.dashboard_url, "https://example.test/dashboard");
+      assert.equal(sc.card_style, "calendar");
+      assert.equal((await call("list_day_counts", { ...args, card_style: "flip" })).structuredContent.card_style, "flip");
       assert.equal(sc.card.change, null);
       assert.equal(sc.card.pinned.title, "Pinned");
       assert.deepEqual(sc.card.others.map((m: any) => m.title), others);
