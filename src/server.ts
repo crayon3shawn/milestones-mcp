@@ -38,6 +38,8 @@ const TOOL_UI_META = {
   ui: { resourceUri: UI_URI, visibility: ["model"] },
   "ui/resourceUri": UI_URI,
 };
+/** For the tools the card itself calls; some hosts (Grok) require "app" to be listed explicitly. */
+const CARD_TOOL_META = { ...TOOL_UI_META, ui: { ...TOOL_UI_META.ui, visibility: ["model", "app"] } };
 
 export interface ServerOptions {
   db: D1Database;
@@ -318,8 +320,7 @@ export function createServer(opts: ServerOptions): McpServer {
           .describe("Default false. When true, return only the pinned item (compact card); all other filters are ignored"),
       },
       annotations: { readOnlyHint: true },
-      // The only tool the card itself calls; some hosts (Grok) require "app" to be listed explicitly
-      _meta: { ...TOOL_UI_META, ui: { ...TOOL_UI_META.ui, visibility: ["model", "app"] } },
+      _meta: CARD_TOOL_META,
     },
     async ({ ids, query, include_archived, category, pinned_only, card_style }) => {
       try {
@@ -393,7 +394,7 @@ export function createServer(opts: ServerOptions): McpServer {
         pinned: z.boolean({ error: "pinned must be true or false" }).optional(),
         archived: z.boolean({ error: "archived must be true or false" }).optional(),
       },
-      _meta: TOOL_UI_META,
+      _meta: CARD_TOOL_META,
     },
     async ({ id, ...patch }) => {
       try {

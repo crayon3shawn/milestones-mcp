@@ -25,7 +25,7 @@ Countdowns are a tiny problem, but a good test bed for what a modern MCP server 
 
 - **One model**: `35 days left` before the date, `Today` on the day, `Day 2` the day after. An item moves between them by itself.
 - **Calendar-accurate**: the count is the calendar-date difference in the item's own time zone, not `floor(ms / 86400000)`, so it changes exactly at local midnight.
-- **Chat card**: an overview (the pinned item and up to 3 others), only the items you asked about, or the item the assistant has just added, updated or deleted. Every item is a calendar page; a button (or `card_style: "flip"`) turns the first one into a flip clock. It links to `/dashboard` and is read-only; editing goes through the tools.
+- **Chat card**: an overview (the pinned item and up to 3 others), only the items you asked about, or the item the assistant has just added, updated or deleted. Every item is a calendar page; a button (or `card_style: "flip"`) turns the first one into a flip clock. An edit button changes an item's name, date, note and pinned state; everything else goes through the tools. It links to `/dashboard`.
 - **Web dashboard** (`GET /dashboard`, read-only): every item, details and notes on click, a light/dark switch, and archived items on request. Protected by Cloudflare Access (see below).
 - **Pinned item**: one per user, shown first, and as a flip clock on the dashboard; `pinned_only: true` returns just that item.
 - **Categories & archive**: optional labels; archived items are hidden by default.
