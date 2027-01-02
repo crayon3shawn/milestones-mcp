@@ -35,7 +35,7 @@ const UI_META = {
 };
 
 const TOOL_UI_META = {
-  ui: { resourceUri: UI_URI },
+  ui: { resourceUri: UI_URI, visibility: ["model"] },
   "ui/resourceUri": UI_URI,
 };
 
@@ -151,7 +151,7 @@ export interface ListData {
   pinned_id: number | null;
   count: number;
   day_counts: DayCountView[];
-  /** Glance-only summary rendered by the slim chat card. */
+  /** What the chat card shows. */
   card?: CardSummary;
   dashboard_url?: string | null;
 }
@@ -165,23 +165,35 @@ export function sortDayCounts(items: DayCountView[]): DayCountView[] {
   return [...items].sort((a, b) => group(a) - group(b) || a.status.count - b.status.count || a.id - b.id);
 }
 
-/** Max calendar pages below the pinned item on the chat card. */
+/** Max calendar pages on the card: in the overview, and when specific items were asked for. */
 export const CARD_OTHERS_LIMIT = 3;
+export const CARD_SELECTED_LIMIT = 12;
+
+export type CardChange = "created" | "updated" | "deleted";
 
 export interface CardSummary {
+  /** Set when the card shows the item a tool has just changed. */
+  change: CardChange | null;
   pinned: DayCountView | null;
-  /** The first CARD_OTHERS_LIMIT other non-archived items, in display order. */
   others: DayCountView[];
-  /** All non-archived items, including the pinned one. */
+  /** All of the user's non-archived items, shown or not. */
   total: number;
 }
 
+/** Overview card: the pinned item and the first few others. */
 export function toCardSummary(items: DayCountView[]): CardSummary {
   const active = sortDayCounts(items.filter((m) => !m.archived));
+  return { ...toSelectedCard(active, active.length), others: active.filter((m) => !m.pinned).slice(0, CARD_OTHERS_LIMIT) };
+}
+
+/** Card for exactly these items: the ones asked for, or the one just changed. */
+export function toSelectedCard(items: DayCountView[], total: number, change: CardChange | null = null): CardSummary {
+  const sorted = sortDayCounts(items);
   return {
-    pinned: active.find((m) => m.pinned) ?? null,
-    others: active.filter((m) => !m.pinned).slice(0, CARD_OTHERS_LIMIT),
-    total: active.length,
+    change,
+    pinned: sorted.find((m) => m.pinned) ?? null,
+    others: sorted.filter((m) => !m.pinned).slice(0, CARD_SELECTED_LIMIT),
+    total,
   };
 }
 
@@ -197,6 +209,7 @@ export function toPinnedOnly(data: ListData): PinnedOnlyData {
     total_count: data.count,
     count: pinned ? 1 : 0,
     day_counts: pinned ? [pinned] : [],
+    card: toSelectedCard(pinned ? [pinned] : [], data.card?.total ?? data.count),
   };
 }
 
@@ -230,10 +243,20 @@ export function createServer(opts: ServerOptions): McpServer {
     }),
   );
 
-  const buildList = async (includeArchived: boolean, category?: string): Promise<ListData> => {
+  const buildList = async (filter: { includeArchived?: boolean; category?: string; query?: string; ids?: number[] } = {}): Promise<ListData> => {
     const nowMs = now();
-    const rows = await listDayCounts(db, userId, { includeArchived, category: category || null });
-    const items = sortDayCounts(rows.map((r) => toDayCountView(r, nowMs)));
+    const { category, ids } = filter;
+    const query = filter.query?.toLowerCase();
+    const includeArchived = !!filter.includeArchived;
+    const all = sortDayCounts((await listDayCounts(db, userId, { includeArchived: true })).map((r) => toDayCountView(r, nowMs)));
+    // An item named by id is shown even when it is archived
+    const items = all.filter(
+      (m) =>
+        (ids ? ids.includes(m.id) : includeArchived || !m.archived) &&
+        (!category || m.category === category) &&
+        (!query || m.title.toLowerCase().includes(query)),
+    );
+    const selected = !!(ids || query || category || includeArchived);
     const categories = await listCategories(db, userId);
     const pinned = items.find((i) => i.pinned) ?? null;
     return {
@@ -245,10 +268,16 @@ export function createServer(opts: ServerOptions): McpServer {
       pinned_id: pinned ? pinned.id : null,
       count: items.length,
       day_counts: items,
-      card: toCardSummary(includeArchived || category ? (await listDayCounts(db, userId, {})).map((r) => toDayCountView(r, nowMs)) : items),
+      card: selected ? toSelectedCard(items, all.filter((m) => !m.archived).length) : toCardSummary(items),
       dashboard_url: opts.dashboardUrl ?? null,
     };
   };
+
+  /** Structured result of a change: the card shows just the changed item. */
+  const changed = async (change: CardChange, view: DayCountView) => ({
+    card: toSelectedCard([view], (await listDayCounts(db, userId)).length, change),
+    dashboard_url: opts.dashboardUrl ?? null,
+  });
 
   server.registerTool(
     "list_day_counts",
@@ -258,27 +287,49 @@ export function createServer(opts: ServerOptions): McpServer {
         "List the user's Day Counts as an interactive card. A future date shows the days left (the day before is \"1 day left\"), the date itself is \"Today\", " +
         "and a past date shows \"Day N\" with the date itself counted as Day 1. Archived items are excluded by default. " +
         "When the user only wants their main Day Count / compact view (e.g. \"how many days have I been in Australia?\" when that is pinned), pass pinned_only: true " +
-        "to return just the pinned item as a compact card; if nothing is pinned, only a hint is returned (no full list).",
+        "to return just the pinned item as a compact card; if nothing is pinned, only a hint is returned (no full list). " +
+        "When the user asks about specific items, pass query (part of the title) or ids so the card shows only those. " +
+        "create_day_count, update_day_count and delete_day_count already show the changed item on a card; after changing several items, " +
+        "one call with all their ids shows them together.",
       inputSchema: {
+        ids: z
+          .array(idSchema("ids"), { error: "ids must be a list of item ids" })
+          .min(1, "ids must not be empty")
+          .max(50, "ids must have at most 50 entries")
+          .optional()
+          .describe("Show only these items, archived ones included"),
+        query: z
+          .string({ error: "query must be a string" })
+          .trim()
+          .max(200, "query must be at most 200 characters")
+          .optional()
+          .describe("Show only items whose title contains this text (case-insensitive)"),
         include_archived: z.boolean({ error: "include_archived must be true or false" }).optional(),
         category: categorySchema.optional(),
         pinned_only: z
           .boolean({ error: "pinned_only must be true or false" })
           .optional()
-          .describe("Default false. When true, return only the pinned item (compact card); include_archived and category are ignored"),
+          .describe("Default false. When true, return only the pinned item (compact card); all other filters are ignored"),
       },
       annotations: { readOnlyHint: true },
-      _meta: TOOL_UI_META,
+      // The only tool the card itself calls; some hosts (Grok) require "app" to be listed explicitly
+      _meta: { ...TOOL_UI_META, ui: { ...TOOL_UI_META.ui, visibility: ["model", "app"] } },
     },
-    async ({ include_archived, category, pinned_only }) => {
+    async ({ ids, query, include_archived, category, pinned_only }) => {
       try {
         if (pinned_only) {
-          const compact = toPinnedOnly(await buildList(false));
+          const compact = toPinnedOnly(await buildList());
           return ok(pinnedOnlyText(compact), compact as unknown as Record<string, unknown>);
         }
-        const data = await buildList(!!include_archived, category);
+        const data = await buildList({ ids, query, category, includeArchived: include_archived });
         const lines = data.day_counts.map(describe);
-        const text = lines.length ? `${lines.length} item${lines.length === 1 ? "" : "s"}:\n${lines.join("\n")}` : "No items yet.";
+        const missing = (ids ?? []).filter((id) => !data.day_counts.some((m) => m.id === id));
+        const text =
+          (lines.length
+            ? `${lines.length} item${lines.length === 1 ? "" : "s"}:\n${lines.join("\n")}`
+            : ids || query || category
+              ? "No matching items."
+              : "No items yet.") + (missing.length ? `\nNot shown (no match): ${missing.map((id) => `#${id}`).join(", ")}` : "");
         return ok(text, data as unknown as Record<string, unknown>);
       } catch (err) {
         return errorResult(err);
@@ -300,6 +351,7 @@ export function createServer(opts: ServerOptions): McpServer {
         category: categorySchema.optional().describe("Category, e.g. Visa, License, Life, Benefits"),
         pinned: z.boolean({ error: "pinned must be true or false" }).optional().describe("Pin as the main widget item (unpins the previous one)"),
       },
+      _meta: TOOL_UI_META,
     },
     async (args) => {
       try {
@@ -312,7 +364,7 @@ export function createServer(opts: ServerOptions): McpServer {
           pinned: !!args.pinned,
         });
         const view = toDayCountView(row, now());
-        return ok(`Created: ${describe(view)}`, { day_count: view });
+        return ok(`Created: ${describe(view)}`, { day_count: view, ...(await changed("created", view)) });
       } catch (err) {
         return errorResult(err);
       }
@@ -335,6 +387,7 @@ export function createServer(opts: ServerOptions): McpServer {
         pinned: z.boolean({ error: "pinned must be true or false" }).optional(),
         archived: z.boolean({ error: "archived must be true or false" }).optional(),
       },
+      _meta: TOOL_UI_META,
     },
     async ({ id, ...patch }) => {
       try {
@@ -351,7 +404,7 @@ export function createServer(opts: ServerOptions): McpServer {
           archived: patch.archived,
         });
         const view = toDayCountView(row, now());
-        return ok(`Updated: ${describe(view)}`, { day_count: view });
+        return ok(`Updated: ${describe(view)}`, { day_count: view, ...(await changed("updated", view)) });
       } catch (err) {
         return errorResult(err);
       }
@@ -365,11 +418,12 @@ export function createServer(opts: ServerOptions): McpServer {
       description: "Permanently delete an item (cannot be undone). To hide it temporarily, archive it with update_day_count instead.",
       inputSchema: { id: idSchema("id") },
       annotations: { destructiveHint: true },
+      _meta: TOOL_UI_META,
     },
     async ({ id }) => {
       try {
         const row = await deleteDayCount(db, userId, id);
-        return ok(`Deleted: #${row.id} ${row.title}`, { deleted_id: row.id });
+        return ok(`Deleted: #${row.id} ${row.title}`, { deleted_id: row.id, ...(await changed("deleted", toDayCountView(row, now()))) });
       } catch (err) {
         return errorResult(err);
       }

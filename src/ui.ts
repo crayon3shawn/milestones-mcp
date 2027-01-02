@@ -1,6 +1,7 @@
 /**
- * ui://day-count/app.html: the glance-only MCP Apps card. The pinned item is a flip clock, up to
- * three others are calendar pages, plus a link to GET /dashboard. Read-only; editing happens via tools.
+ * ui://day-count/app.html: the glance-only MCP Apps card. It shows an overview,
+ * the items the user asked for, or the item a tool has just changed: the pinned item as a flip clock,
+ * others as calendar pages, plus a link to GET /dashboard. Read-only; editing happens via tools.
  * Self-contained, no external CDN. Talks to the host over postMessage JSON-RPC:
  *   ui/initialize -> ui/notifications/initialized, receives ui/notifications/tool-result,
  *   calls tools via tools/call, reports height via ui/notifications/size-changed.
@@ -20,8 +21,13 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
 <style>
 /*__SHARED_CSS__*/
   #app { max-width: 520px; margin: 0 auto; padding: 12px; }
-  .pages { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); margin-top: 12px; }
+  .change { display: table; margin: 0 auto 10px; padding: 2px 12px; border-radius: 999px; background: var(--text); color: var(--bg); font-size: 13px; font-weight: 600; }
+  .deleted .flip, .deleted .page { opacity: 0.55; }
+  .deleted .flip-title, .deleted .page-title { text-decoration: line-through; }
+  .pages { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+  .flip + .pages { margin-top: 12px; }
   .page-num { font-size: min(38px, 27cqw); }
+  .page:only-child .page-num { font-size: min(72px, 27cqw); }
   .open-full { display: block; margin-top: 12px; padding: 9px 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); font-weight: 600; text-align: center; text-decoration: none; }
 </style>
 </head>
@@ -68,6 +74,8 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
     }
     if (msg.method === "ui/notifications/tool-result") {
       handleToolResult(msg.params);
+    } else if (msg.method === "ui/notifications/tool-input") {
+      state.awaitingResult = true;
     } else if (msg.method === "ui/resource-teardown" && msg.id !== undefined) {
       send({ jsonrpc: "2.0", id: msg.id, result: {} });
     } else if (msg.id !== undefined && msg.method) {
@@ -84,8 +92,9 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
   function handleToolResult(result) {
     if (!result) return;
     var sc = result.structuredContent;
-    if (sc && Array.isArray(sc.day_counts)) {
+    if (sc && sc.card) {
       state.data = sc;
+      state.error = null;
       render();
     } else if (result.isError) {
       showError(resultText(result) || t("genericError"));
@@ -102,12 +111,7 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
   }
 
   function refresh() {
-    return callTool("list_day_counts", { pinned_only: true }).then(function (res) {
-      if (res && res.structuredContent && Array.isArray(res.structuredContent.day_counts)) {
-        state.data = res.structuredContent;
-        render();
-      }
-    });
+    return callTool("list_day_counts", {}).then(handleToolResult);
   }
 
   function showError(message) { state.error = message; render(); }
@@ -125,8 +129,10 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
       reportSize();
       return;
     }
-    var card = state.data.card || { pinned: null, others: [], total: 0 };
-    if (!card.total) app.appendChild(h("div", "empty", t("emptyAll")));
+    var card = state.data.card;
+    app.className = card.change || "";
+    if (card.change) app.appendChild(h("div", "change", t(card.change)));
+    if (!card.pinned && !card.others.length) app.appendChild(h("div", "empty", t(card.total ? "noMatch" : "emptyAll")));
     if (card.pinned) app.appendChild(flipClock(card.pinned, "div"));
     if (card.others.length) {
       var pages = h("div", "pages");
@@ -184,14 +190,17 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
       appCapabilities: {}
     }, 10000).then(function (res) {
       var hc = res && res.hostContext;
+      state.toolName = hc && hc.toolInfo && hc.toolInfo.tool && hc.toolInfo.tool.name;
       if (hc && hc.theme) { hostTheme = hc.theme; applyTheme(); }
       if (hc && hc.locale) { setLocale(hc.locale); render(); }
       notify("ui/notifications/initialized", {});
     }).catch(function () {
       notify("ui/notifications/initialized", {});
     }).then(function () {
-      // Load once if the host never pushes a tool-result
-      setTimeout(function () { if (!state.data) refresh().catch(function (err) { showError(err.message); }); }, 1500);
+      // Load the overview once if the host never pushes a tool-result, but not in place of a
+      // create/update/delete card whose result is still on its way (e.g. waiting for approval)
+      if (state.toolName && state.toolName !== "list_day_counts") return;
+      setTimeout(function () { if (!state.data && !state.error && !state.awaitingResult) refresh().catch(function (err) { showError(err.message); }); }, 1500);
     });
   }
 })();

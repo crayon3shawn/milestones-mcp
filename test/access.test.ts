@@ -136,7 +136,7 @@ describe("/dashboard protection", () => {
     const html = await page.text();
     assert.match(html, new RegExp(`<script nonce="${nonce.replace(/[+/=]/g, "\\$&")}">`));
     assert.match(html, /Day Count/);
-    assert.doesNotMatch(html, /method: "POST"|create_day_count|delete/);
+    assert.doesNotMatch(html, /method: "POST"|_day_count\b/);
 
     const api = await handleDashboard(req(await sign(good()), "/dashboard/api/day-counts"), e, fetchCerts);
     assert.equal(api.status, 200);

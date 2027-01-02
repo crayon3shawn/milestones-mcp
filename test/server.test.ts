@@ -116,7 +116,7 @@ describe("display order and card summary", () => {
   });
 
   test("empty list and archived pin", () => {
-    assert.deepEqual(toCardSummary([]), { pinned: null, others: [], total: 0 });
+    assert.deepEqual(toCardSummary([]), { change: null, pinned: null, others: [], total: 0 });
     assert.equal(toCardSummary([toDayCountView(row(1, { pinned: 1, archived: 1 }), NOW)]).pinned, null);
   });
 });

@@ -1,6 +1,6 @@
 # Day Count MCP App
 
-[![CI](https://github.com/crayon3shawn/day-count-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/crayon3shawn/day-count-mcp/actions/workflows/ci.yml) [![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](LICENSE) [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020.svg?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/) [![Tests: 92 passing](https://img.shields.io/badge/Tests-92%20passing-brightgreen.svg)](#checks) [![Works with Grok](https://img.shields.io/badge/Works%20with-Grok-000000.svg)](#use-it-with-grok)
+[![CI](https://github.com/crayon3shawn/day-count-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/crayon3shawn/day-count-mcp/actions/workflows/ci.yml) [![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](LICENSE) [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020.svg?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/) [![Tests: 94 passing](https://img.shields.io/badge/Tests-94%20passing-brightgreen.svg)](#checks) [![Works with Grok](https://img.shields.io/badge/Works%20with-Grok-000000.svg)](#use-it-with-grok)
 
 A remote **MCP server + interactive MCP App** that counts days, running on **Cloudflare Workers + D1**, with a ready-to-run **Grok agent**.
 
@@ -25,7 +25,7 @@ Countdowns are a tiny problem, but a good test bed for what a modern MCP server 
 
 - **One model**: `35 days left` before the date, `Today` on the day, `Day 2` the day after. An item moves between them by itself.
 - **Calendar-accurate**: the count is the calendar-date difference in the item's own time zone, not `floor(ms / 86400000)`, so it changes exactly at local midnight.
-- **Chat card**: the pinned item, up to 3 others, and a link to `/dashboard`. Read-only; editing goes through the tools.
+- **Chat card**: an overview (the pinned item and up to 3 others), only the items you asked about, or the item the assistant has just added, updated or deleted. It links to `/dashboard` and is read-only; editing goes through the tools.
 - **Web dashboard** (`GET /dashboard`, read-only): every item, details and notes on click, a light/dark switch, and archived items on request. Protected by Cloudflare Access (see below).
 - **Pinned item**: one per user, shown as the flip clock; `pinned_only: true` returns just that item.
 - **Categories & archive**: optional labels; archived items are hidden by default.
@@ -117,7 +117,7 @@ test/         node:test, using node:sqlite as a D1 stand-in with the real migrat
 
 | Tool | Description | Key params |
 | --- | --- | --- |
-| `list_day_counts` | List items as an interactive card + `structuredContent` | `include_archived?`, `category?`, `pinned_only?` (default `false`) |
+| `list_day_counts` | List items as an interactive card + `structuredContent` | `query?` (part of a title), `ids?`, `category?`, `include_archived?`, `pinned_only?` (default `false`) |
 | `create_day_count` | Create an item | `title`, `date` (`YYYY-MM-DD`), `timezone?`, `note?`, `category?`, `pinned?` |
 | `update_day_count` | Update fields, pin/unpin, archive/unarchive (`null` clears `note` or `category`) | `id`, any field, `pinned?`, `archived?` |
 | `delete_day_count` | Permanently delete an item | `id` |
@@ -131,7 +131,7 @@ Each item's `status` contains:
 | `label` | `35 days left`, `Today` or `Day 551` |
 | `today` / `date_text` | Today's date in the item's time zone / the item's date, formatted |
 
-**`pinned_only` compact mode:** returns only the pinned, non-archived item (`count` 0 or 1) plus `pinned_only: true` and `total_count`; `include_archived`/`category` are ignored.
+**`pinned_only` compact mode:** returns only the pinned, non-archived item (`count` 0 or 1) plus `pinned_only: true` and `total_count`; all other filters are ignored.
 
 Pinning is enforced by a D1 batch transaction plus a partial unique index on `(user_id) WHERE pinned = 1`.
 
@@ -209,7 +209,7 @@ To revoke a key, run the `UPDATE api_keys SET revoked_at …` command that `key:
 ### Checks
 
 ```bash
-npm run check        # typecheck + Biome lint + 92 tests (what CI runs)
+npm run check        # typecheck + Biome lint + 94 tests (what CI runs)
 npm run deploy:dry   # bundle only, no upload
 ```
 

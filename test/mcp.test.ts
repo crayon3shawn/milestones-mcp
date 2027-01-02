@@ -112,15 +112,18 @@ describe("auth", () => {
 });
 
 describe("MCP tools & UI resource", () => {
-  test("tools/list has exactly 4 tools and list_day_counts carries ui metadata", async () => {
+  test("tools/list has exactly 4 tools, all with the card attached", async () => {
     const res = await rpc("tools/list", {});
     const body = (await res.json()) as any;
     const tools = body.result.tools as any[];
     const names = tools.map((x) => x.name).sort();
     assert.deepEqual(names, ["create_day_count", "delete_day_count", "list_day_counts", "update_day_count"]);
-    const list = tools.find((x) => x.name === "list_day_counts");
-    assert.equal(list._meta.ui.resourceUri, UI_URI);
-    assert.equal(list._meta["ui/resourceUri"], UI_URI);
+    for (const tool of tools) {
+      assert.equal(tool._meta.ui.resourceUri, UI_URI, tool.name);
+      assert.equal(tool._meta["ui/resourceUri"], UI_URI, tool.name);
+      // the card may only call the read-only tool
+      assert.equal(tool._meta.ui.visibility.includes("app"), tool.annotations?.readOnlyHint === true, tool.name);
+    }
   });
 
   test("resources/read returns the self-contained MCP App HTML", async () => {
@@ -285,7 +288,6 @@ describe("MCP tools & UI resource", () => {
   test("UI is the read-only card: flip clock, calendar pages and a dashboard link", async () => {
     const res = await rpc("resources/read", { uri: UI_URI });
     const html = ((await res.json()) as any).result.contents[0].text as string;
-    assert.match(html, /pinned_only/);
     assert.match(html, /flipClock\(card\.pinned/);
     assert.match(html, /calendarPage\(it/);
     assert.match(html, /dashboard_url/);
@@ -297,13 +299,62 @@ describe("MCP tools & UI resource", () => {
     for (const d of ["2098-01-01", "2098-02-01", "2098-03-01", "2098-04-01", "2000-01-01"]) {
       await call("create_day_count", { title: d, date: d });
     }
-    for (const args of [{}, { pinned_only: true }]) {
+    for (const [args, others] of [
+      [{}, ["2098-01-01", "2098-02-01", "2098-03-01"]],
+      [{ pinned_only: true }, []],
+    ] as const) {
       const sc = (await call("list_day_counts", args)).structuredContent;
       assert.equal(sc.dashboard_url, "https://example.test/dashboard");
+      assert.equal(sc.card.change, null);
       assert.equal(sc.card.pinned.title, "Pinned");
-      assert.deepEqual(sc.card.others.map((m: any) => m.title), ["2098-01-01", "2098-02-01", "2098-03-01"]);
+      assert.deepEqual(sc.card.others.map((m: any) => m.title), others);
       assert.equal(sc.card.total, 6);
     }
+  });
+
+  test("the card shows only the items asked for by query, ids or category", async () => {
+    const add = async (title: string, date: string, over = {}) =>
+      (await call("create_day_count", { title, date, ...over })).structuredContent.day_count.id as number;
+    const visa = await add("Visa expiry", "2098-01-01", { category: "Visa" });
+    const trip = await add("Trip to Taiwan", "2098-02-01", { pinned: true });
+    const lease = await add("Old lease", "2020-01-01");
+    await call("update_day_count", { id: lease, archived: true });
+    const bobs = (await call("create_day_count", { title: "bob's visa", date: "2098-01-01" }, BOB_KEY)).structuredContent.day_count.id;
+
+    const shown = async (args: Record<string, unknown>) => {
+      const r = await call("list_day_counts", args);
+      const { card, day_counts } = r.structuredContent;
+      const ids = [card.pinned, ...card.others].filter(Boolean).map((m: any) => m.id);
+      assert.deepEqual(ids, day_counts.map((m: any) => m.id));
+      assert.equal(card.total, 2);
+      return { ids, text: r.content[0]!.text };
+    };
+    assert.deepEqual((await shown({ query: " VISA " })).ids, [visa]);
+    assert.deepEqual((await shown({ category: "Visa" })).ids, [visa]);
+    assert.deepEqual((await shown({ ids: [visa, trip] })).ids, [trip, visa]);
+    assert.deepEqual((await shown({ ids: [lease] })).ids, [lease]);
+    assert.deepEqual((await shown({ query: "lease" })).ids, []);
+    const other = await shown({ ids: [visa, bobs] });
+    assert.deepEqual(other.ids, [visa]);
+    assert.match(other.text, new RegExp(`Not shown \\(no match\\): #${bobs}`));
+    assert.match((await shown({ query: "nothing" })).text, /^No matching items\./);
+    assert.equal((await call("list_day_counts", { ids: [] })).isError, true);
+  });
+
+  test("create, update and delete put just the changed item on the card", async () => {
+    await call("create_day_count", { title: "Pinned", date: "2098-01-01", pinned: true });
+    const created = (await call("create_day_count", { title: "New", date: "2098-02-01" })).structuredContent;
+    const id = created.day_count.id;
+    const check = (sc: any, change: string, total: number, title: string) => {
+      assert.equal(sc.card.change, change);
+      assert.equal(sc.card.pinned, null);
+      assert.deepEqual(sc.card.others.map((m: any) => m.title), [title]);
+      assert.equal(sc.card.total, total);
+      assert.equal(sc.dashboard_url, "https://example.test/dashboard");
+    };
+    check(created, "created", 2, "New");
+    check((await call("update_day_count", { id, title: "Renamed" })).structuredContent, "updated", 2, "Renamed");
+    check((await call("delete_day_count", { id })).structuredContent, "deleted", 1, "Renamed");
   });
 
   test("other users' items return isError (not found)", async () => {

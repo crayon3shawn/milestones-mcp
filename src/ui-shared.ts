@@ -71,7 +71,8 @@ export const SHARED_JS = String.raw`
       genericError: "Something went wrong", actionFailed: "Operation failed",
       loading: "Loading…", openInHost: "Open this card in a client that supports MCP Apps.",
       loadFailed: "Could not load your Day Counts. Reload to try again.",
-      emptyAll: "No Day Counts yet.", openFull: "View all ({n})", archivedEmpty: "Nothing is archived.",
+      emptyAll: "No Day Counts yet.", noMatch: "Nothing to show here.",
+      created: "Added", updated: "Updated", deleted: "Deleted", openFull: "View all ({n})", archivedEmpty: "Nothing is archived.",
       showArchived: "Show archived", archived: "Archived", dark: "Dark", light: "Light", close: "Close",
       category: "Category", timezone: "Time zone",
       labelLeft: "{n} days left", labelLeft1: "1 day left", labelToday: "Today", labelDay: "Day {n}",
@@ -87,7 +88,8 @@ export const SHARED_JS = String.raw`
       genericError: "發生錯誤", actionFailed: "操作失敗",
       loading: "載入中…", openInHost: "請在支援 MCP Apps 的客戶端中開啟此卡片。",
       loadFailed: "無法載入資料，請重新整理再試一次。",
-      emptyAll: "還沒有任何日子。", openFull: "查看全部（{n}）", archivedEmpty: "沒有封存的日子。",
+      emptyAll: "還沒有任何日子。", noMatch: "沒有符合的日子。",
+      created: "已新增", updated: "已更新", deleted: "已刪除", openFull: "查看全部（{n}）", archivedEmpty: "沒有封存的日子。",
       showArchived: "顯示封存", archived: "封存", dark: "深色", light: "淺色", close: "關閉",
       category: "分類", timezone: "時區",
       labelLeft: "還有 {n} 天", labelLeft1: "還有 1 天", labelToday: "今日", labelDay: "第 {n} 天",
@@ -187,7 +189,7 @@ export const SHARED_JS = String.raw`
     el.appendChild(h("span", "page-title", item.title));
     el.appendChild(h("span", "page-num", st.phase === "today" ? t("labelToday") : st.count));
     el.appendChild(h("span", "page-unit", t(st.phase === "today" ? "unitToday" : st.phase === "day_n" ? "unitDay" : st.count === 1 ? "unitLeft1" : "unitLeft")));
-    el.appendChild(h("span", "page-date", item.date));
+    el.appendChild(h("span", "page-date", item.date + (item.archived ? " · " + t("archived") : "")));
     return el;
   }
   // Re-render when any item's number changes (local midnight), not every second
