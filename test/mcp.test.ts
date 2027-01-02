@@ -121,8 +121,8 @@ describe("MCP tools & UI resource", () => {
     for (const tool of tools) {
       assert.equal(tool._meta.ui.resourceUri, UI_URI, tool.name);
       assert.equal(tool._meta["ui/resourceUri"], UI_URI, tool.name);
-      // the card may only call the read-only tool
-      assert.equal(tool._meta.ui.visibility.includes("app"), tool.annotations?.readOnlyHint === true, tool.name);
+      // the card itself lists and edits; creating and deleting stay with the assistant
+      assert.equal(tool._meta.ui.visibility.includes("app"), ["list_day_counts", "update_day_count"].includes(tool.name), tool.name);
     }
   });
 
@@ -285,13 +285,15 @@ describe("MCP tools & UI resource", () => {
     assert.match(r.content[0]!.text, /pinned_only must be true or false/);
   });
 
-  test("UI is the read-only card: calendar pages, a flip clock option and a dashboard link", async () => {
+  test("UI is the card: calendar pages, a flip clock option, editing and a dashboard link", async () => {
     const res = await rpc("resources/read", { uri: UI_URI });
     const html = ((await res.json()) as any).result.contents[0].text as string;
     assert.match(html, /if \(state\.flip && items\.length\)/);
     assert.match(html, /calendarPage\(it/);
     assert.match(html, /dashboard_url/);
-    assert.doesNotMatch(html, /create_day_count|update_day_count|delete_day_count|<form|renderFilters/);
+    assert.match(html, /callTool\("update_day_count", args\)/);
+    // the sandbox blocks form submission, and the card neither creates nor deletes
+    assert.doesNotMatch(html, /create_day_count|delete_day_count|<form|renderFilters/);
   });
 
   test("list_day_counts carries the card summary and the dashboard URL", async () => {

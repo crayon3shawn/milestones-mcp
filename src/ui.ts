@@ -1,7 +1,8 @@
 /**
- * ui://day-count/app.html: the glance-only MCP Apps card. It shows an overview,
+ * ui://day-count/app.html: the MCP Apps card. It shows an overview,
  * the items the user asked for, or the item a tool has just changed, all as calendar pages,
- * plus a link to GET /dashboard. The first item can be switched to a flip clock (button or card_style). Read-only; editing happens via tools.
+ * plus a link to GET /dashboard. The first item can be switched to a flip clock (button or card_style).
+ * The edit button changes an item's title, date, note and pinned state through update_day_count.
  * Self-contained, no external CDN. Talks to the host over postMessage JSON-RPC:
  *   ui/initialize -> ui/notifications/initialized, receives ui/notifications/tool-result,
  *   calls tools via tools/call, reports height via ui/notifications/size-changed.
@@ -30,6 +31,17 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
   .flip + .pages { margin-top: 12px; }
   .page-num { font-size: min(38px, 27cqw); }
   .page:only-child .page-num { font-size: min(72px, 27cqw); }
+  button.page, button.flip { cursor: pointer; }
+  button.page { font: inherit; }
+  .form { display: grid; gap: 12px; }
+  .form .field { display: grid; gap: 4px; font-weight: 600; }
+  .form .field > input, .form .field > textarea { width: 100%; min-width: 0; padding: 9px 12px; font: 16px/1.4 var(--font); color: var(--text); background: var(--surface); border: 1px solid var(--muted); border-radius: 10px; }
+  .form textarea { resize: vertical; }
+  .form .check { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  .form .check input { width: 20px; height: 20px; margin: 0; accent-color: var(--countdown); }
+  .form .error { padding: 0; text-align: left; overflow-wrap: anywhere; }
+  .foot > .primary { background: var(--countdown); border-color: var(--countdown); color: #ffffff; }
+  .foot > :disabled { opacity: 0.55; cursor: default; }
   .foot { display: flex; gap: 8px; margin-top: 12px; }
   .foot > * { flex: 1; padding: 9px 12px; font-size: 14px; cursor: pointer; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); font-weight: 600; text-align: center; text-decoration: none; }
 </style>
@@ -98,6 +110,9 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
     if (sc && sc.card) {
       state.data = sc;
       state.flip = sc.card_style === "flip";
+      state.form = null;
+      state.picking = false;
+      state.saved = "";
       state.error = null;
       render();
     } else if (result.isError) {
@@ -123,6 +138,12 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
   // ---------- Rendering ----------
   function render() {
     app.textContent = "";
+    if (state.form) {
+      app.className = "";
+      app.appendChild(state.form);
+      reportSize();
+      return;
+    }
     if (state.error) {
       var err = h("div", "error", state.error);
       err.setAttribute("role", "alert");
@@ -135,26 +156,49 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
     }
     var card = state.data.card;
     app.className = card.change || "";
-    if (card.change) app.appendChild(h("div", "change", t(card.change)));
+    var badge = state.picking ? t("pickOne") : state.saved || (card.change ? t(card.change) : "");
+    if (badge) {
+      var status = h("div", "change", badge);
+      status.setAttribute("role", "status");
+      app.appendChild(status);
+    }
     if (!card.pinned && !card.others.length) app.appendChild(h("div", "empty", t(card.total ? "noMatch" : "emptyAll")));
-    var items = (card.pinned ? [card.pinned] : []).concat(card.others);
+    var items = cardItems();
+    // While picking, every item is a button that opens its form
+    function show(draw, it) {
+      if (!state.picking) return draw(it, "div");
+      var el = draw(it, "button");
+      el.type = "button";
+      el.addEventListener("click", function () { openForm(it); });
+      return el;
+    }
     var pageItems = items;
     if (state.flip && items.length) {
-      app.appendChild(flipClock(items[0], "div"));
+      app.appendChild(show(flipClock, items[0]));
       pageItems = items.slice(1);
     }
     if (pageItems.length) {
       var pages = h("div", "pages n" + pageItems.length);
-      pageItems.forEach(function (it) { pages.appendChild(calendarPage(it, "div")); });
+      pageItems.forEach(function (it) { pages.appendChild(show(calendarPage, it)); });
       app.appendChild(pages);
     }
     var foot = h("div", "foot");
     app.appendChild(foot);
+    if (state.picking) {
+      foot.appendChild(button("cancel", function () { state.picking = false; render(); focusOn(".edit"); }));
+      reportSize();
+      return;
+    }
     if (items.length) {
-      var toggle = h("button", "", t(state.flip ? "useCalendar" : "useFlip"));
-      toggle.type = "button";
-      toggle.addEventListener("click", function () { state.flip = !state.flip; render(); app.querySelector(".foot button").focus({ preventScroll: true }); });
-      foot.appendChild(toggle);
+      foot.appendChild(button(state.flip ? "useCalendar" : "useFlip", function () { state.flip = !state.flip; render(); focusOn(".foot button"); }));
+    }
+    if (items.length && card.change !== "deleted") {
+      foot.appendChild(button("edit", function () {
+        if (items.length === 1) { openForm(items[0]); return; }
+        state.picking = true;
+        render();
+        focusOn("button");
+      }, "edit"));
     }
     var url = state.data.dashboard_url;
     if (url) {
@@ -166,16 +210,117 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
     reportSize();
   }
 
+  function cardItems() {
+    var card = state.data && state.data.card;
+    return card ? (card.pinned ? [card.pinned] : []).concat(card.others) : [];
+  }
+  function focusOn(selector) {
+    var el = app.querySelector(selector);
+    if (el) el.focus({ preventScroll: true });
+  }
+  function button(key, onClick, cls) {
+    var b = h("button", cls, t(key));
+    b.type = "button";
+    b.addEventListener("click", onClick);
+    return b;
+  }
+
+  // ---------- Editing ----------
+  // Plain elements, no form tag: the sandbox has no allow-forms, and hosts only let a write through after a click
+  function openForm(item) {
+    var form = h("div", "form");
+    function field(key, tag, value, attrs) {
+      var label = h("label", "field", t(key));
+      var input = h(tag);
+      Object.keys(attrs).forEach(function (k) { input.setAttribute(k, attrs[k]); });
+      input.value = value;
+      label.appendChild(input);
+      form.appendChild(label);
+      return input;
+    }
+    var title = field("fieldTitle", "input", item.title, { type: "text", maxlength: 200 });
+    var date = field("fieldDate", "input", item.date, { type: "date", max: "9999-12-31" });
+    var note = field("fieldNote", "textarea", item.note || "", { rows: 3, maxlength: 1000 });
+    var pinned = null;
+    if (!item.archived) {
+      var check = h("label", "check");
+      pinned = h("input");
+      pinned.type = "checkbox";
+      pinned.checked = item.pinned;
+      check.appendChild(pinned);
+      check.appendChild(h("span", "", t("fieldPinned")));
+      form.appendChild(check);
+    }
+    var error = h("div", "error");
+    error.setAttribute("role", "alert");
+    error.hidden = true;
+    form.appendChild(error);
+    function fail(message) { error.textContent = message; error.hidden = false; reportSize(); }
+
+    var cancel = button("cancel", function () { closeForm(""); });
+    var save = button("save", function () {
+      error.hidden = true;
+      if (!title.value.trim()) { fail(t("needTitle")); title.focus(); return; }
+      if (!date.value) { fail(t("needDate")); date.focus(); return; }
+      // Only what the user changed, so an old card cannot overwrite newer values in other fields
+      var args = { id: item.id };
+      if (title.value.trim() !== item.title) args.title = title.value.trim();
+      if (date.value !== item.date) args.date = date.value;
+      if (note.value.trim() !== (item.note || "")) args.note = note.value.trim();
+      if (pinned && pinned.checked !== item.pinned) args.pinned = pinned.checked;
+      if (Object.keys(args).length === 1) { closeForm(""); return; }
+      save.disabled = cancel.disabled = true;
+      save.textContent = t("saving");
+      callTool("update_day_count", args).then(function (res) {
+        var view = res && res.structuredContent && res.structuredContent.day_count;
+        if (!view) throw new Error(t("genericError"));
+        applyUpdate(view);
+        if (state.canUpdateContext) request("ui/update-model-context", { content: [{ type: "text", text: "The user edited an item on the card. " + resultText(res) }] }).catch(function () {});
+        closeForm(t("updated") + (cardItems().length > 1 ? " · " + view.title : ""));
+      }).catch(function (err) {
+        save.disabled = cancel.disabled = false;
+        save.textContent = t("save");
+        fail(t("saveFailed", { m: err.message }));
+      });
+    }, "primary");
+    var foot = h("div", "foot");
+    foot.appendChild(cancel);
+    foot.appendChild(save);
+    form.appendChild(foot);
+    state.form = form;
+    render();
+    title.focus({ preventScroll: true });
+  }
+  function closeForm(saved) {
+    state.form = null;
+    state.picking = false;
+    if (saved) state.saved = saved;
+    render();
+    focusOn(".edit");
+  }
+  // Same order as sortDayCounts in src/server.ts
+  function applyUpdate(view) {
+    var now = Date.now();
+    var items = cardItems().map(function (it) {
+      if (it.id === view.id) return view;
+      if (view.pinned) it.pinned = false;
+      return it;
+    });
+    function group(it) { return it.archived ? 3 : it.pinned ? 0 : liveStatus(it, now).phase === "day_n" ? 2 : 1; }
+    items.sort(function (a, b) { return group(a) - group(b) || liveStatus(a, now).count - liveStatus(b, now).count || a.id - b.id; });
+    var card = state.data.card;
+    card.pinned = items.filter(function (it) { return it.pinned; })[0] || null;
+    card.others = items.filter(function (it) { return it !== card.pinned; });
+  }
+
   function openLink(e, url) {
     if (!hasHost) return;
     e.preventDefault();
     request("ui/open-link", { url: url }, 5000).catch(function () { window.open(url, "_blank", "noopener"); });
   }
 
-  watchDays(function () {
-    var card = state.data && state.data.card;
-    return card ? card.others.concat(card.pinned || []) : [];
-  }, render);
+  // Re-rendering would take the focus away from an open form
+  watchDays(cardItems, function () { if (!state.form) render(); });
 
   // ---------- Theme: the host's choice, else the system's ----------
   var media = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
@@ -190,7 +335,8 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
   // ---------- Height reporting ----------
   var lastHeight = 0;
   function reportSize() {
-    var height = Math.ceil(document.documentElement.scrollHeight);
+    // The body, not the document: the document is never shorter than the frame, so it could not shrink back
+    var height = Math.ceil(document.body.getBoundingClientRect().height);
     if (height === lastHeight) return;
     lastHeight = height;
     notify("ui/notifications/size-changed", { width: Math.ceil(document.documentElement.scrollWidth), height: height });
@@ -208,6 +354,7 @@ const TEMPLATE = String.raw`<!DOCTYPE html>
     }, 10000).then(function (res) {
       var hc = res && res.hostContext;
       state.toolName = hc && hc.toolInfo && hc.toolInfo.tool && hc.toolInfo.tool.name;
+      state.canUpdateContext = !!(res && res.hostCapabilities && res.hostCapabilities.updateModelContext);
       if (hc && hc.theme) { hostTheme = hc.theme; applyTheme(); }
       if (hc && hc.locale) { setLocale(hc.locale); render(); }
       notify("ui/notifications/initialized", {});
