@@ -10,7 +10,7 @@ import { errorResult, SERVER_VERSION } from "../src/server.ts";
 import { NotFoundError, ValidationError } from "../src/db.ts";
 import pkg from "../package.json" with { type: "json" };
 
-const KEY = "msk_test_key";
+const KEY = "dck_test_key";
 let t: TestD1;
 let env: Env;
 
@@ -101,7 +101,7 @@ const text = (r: ReturnType<typeof errorResult>) => (r.content[0] as { text: str
 
 describe("errorResult", () => {
   test("已知錯誤原樣顯示", () => {
-    assert.equal(text(errorResult(new NotFoundError("Milestone #1 not found"))), "Milestone #1 not found");
+    assert.equal(text(errorResult(new NotFoundError("Day Count #1 not found"))), "Day Count #1 not found");
     assert.equal(text(errorResult(new ValidationError("bad input"))), "bad input");
   });
 

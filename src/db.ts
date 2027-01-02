@@ -3,14 +3,11 @@
  */
 import { ValidationError } from "./time.ts";
 
-export interface MilestoneRow {
+export interface DayCountRow {
   id: number;
   user_id: string;
   title: string;
-  target_date: string;
-  target_time: string | null;
-  /** Legacy column from 0001_init.sql; ignored by the D-Day model (always the DB default). */
-  mode?: string;
+  date: string;
   timezone: string;
   note: string | null;
   category: string | null;
@@ -29,20 +26,18 @@ export class NotFoundError extends Error {
   }
 }
 
-export interface CreateMilestoneInput {
+export interface CreateDayCountInput {
   title: string;
-  target_date: string;
-  target_time?: string | null;
+  date: string;
   timezone: string;
   note?: string | null;
   category?: string | null;
   pinned?: boolean;
 }
 
-export interface UpdateMilestoneInput {
+export interface UpdateDayCountInput {
   title?: string;
-  target_date?: string;
-  target_time?: string | null;
+  date?: string;
   timezone?: string;
   note?: string | null;
   category?: string | null;
@@ -61,25 +56,25 @@ export async function ensureUser(db: D1Database, userId: string): Promise<void> 
   await db.prepare("INSERT OR IGNORE INTO users (id) VALUES (?)").bind(userId).run();
 }
 
-export async function getMilestone(db: D1Database, userId: string, id: number): Promise<MilestoneRow | null> {
+export async function getDayCount(db: D1Database, userId: string, id: number): Promise<DayCountRow | null> {
   const row = await db
-    .prepare("SELECT * FROM milestones WHERE id = ? AND user_id = ?")
+    .prepare("SELECT * FROM day_counts WHERE id = ? AND user_id = ?")
     .bind(id, userId)
-    .first<MilestoneRow>();
+    .first<DayCountRow>();
   return row ?? null;
 }
 
-async function requireMilestone(db: D1Database, userId: string, id: number): Promise<MilestoneRow> {
-  const m = await getMilestone(db, userId, id);
-  if (!m) throw new NotFoundError(`Milestone #${id} not found`);
+async function requireDayCount(db: D1Database, userId: string, id: number): Promise<DayCountRow> {
+  const m = await getDayCount(db, userId, id);
+  if (!m) throw new NotFoundError(`Day Count #${id} not found`);
   return m;
 }
 
-export async function listMilestones(
+export async function listDayCounts(
   db: D1Database,
   userId: string,
   opts: ListOptions = {},
-): Promise<MilestoneRow[]> {
+): Promise<DayCountRow[]> {
   const where = ["user_id = ?"];
   const params: (string | number)[] = [userId];
   if (!opts.includeArchived) where.push("archived = 0");
@@ -89,18 +84,18 @@ export async function listMilestones(
   }
   const rows = await db
     .prepare(
-      `SELECT * FROM milestones WHERE ${where.join(" AND ")}
-       ORDER BY pinned DESC, archived ASC, target_date ASC, COALESCE(target_time, '00:00') ASC, id ASC`,
+      `SELECT * FROM day_counts WHERE ${where.join(" AND ")}
+       ORDER BY pinned DESC, archived ASC, date ASC, id ASC`,
     )
     .bind(...params)
-    .all<MilestoneRow>();
+    .all<DayCountRow>();
   return rows.results ?? [];
 }
 
 export async function listCategories(db: D1Database, userId: string): Promise<string[]> {
   const rows = await db
     .prepare(
-      "SELECT DISTINCT category FROM milestones WHERE user_id = ? AND category IS NOT NULL AND category <> '' ORDER BY category",
+      "SELECT DISTINCT category FROM day_counts WHERE user_id = ? AND category IS NOT NULL AND category <> '' ORDER BY category",
     )
     .bind(userId)
     .all<{ category: string }>();
@@ -111,31 +106,30 @@ export async function listCategories(db: D1Database, userId: string): Promise<st
 function unpinOthersStmt(db: D1Database, userId: string, keepId: number, ts: string): D1PreparedStatement {
   return db
     .prepare(
-      `UPDATE milestones SET pinned = 0, updated_at = ?
+      `UPDATE day_counts SET pinned = 0, updated_at = ?
        WHERE user_id = ? AND pinned = 1 AND id <> ?
-         AND EXISTS (SELECT 1 FROM milestones WHERE id = ? AND user_id = ?)`,
+         AND EXISTS (SELECT 1 FROM day_counts WHERE id = ? AND user_id = ?)`,
     )
     .bind(ts, userId, keepId, keepId, userId);
 }
 
-export async function createMilestone(
+export async function createDayCount(
   db: D1Database,
   userId: string,
-  input: CreateMilestoneInput,
-): Promise<MilestoneRow> {
+  input: CreateDayCountInput,
+): Promise<DayCountRow> {
   const ts = nowIso();
   const inserted = await db
     .prepare(
-      `INSERT INTO milestones
-         (user_id, title, target_date, target_time, timezone, note, category, pinned, archived, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)
+      `INSERT INTO day_counts
+         (user_id, title, date, timezone, note, category, pinned, archived, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?)
        RETURNING id`,
     )
     .bind(
       userId,
       input.title,
-      input.target_date,
-      input.target_time ?? null,
+      input.date,
       input.timezone,
       input.note ?? null,
       input.category ?? null,
@@ -143,9 +137,9 @@ export async function createMilestone(
       ts,
     )
     .first<{ id: number }>();
-  if (!inserted) throw new Error("insert into milestones returned no row");
+  if (!inserted) throw new Error("insert into day_counts returned no row");
   if (input.pinned) await setPinned(db, userId, inserted.id, true);
-  return requireMilestone(db, userId, inserted.id);
+  return requireDayCount(db, userId, inserted.id);
 }
 
 /**
@@ -156,7 +150,7 @@ export async function setPinned(db: D1Database, userId: string, id: number, pinn
   const ts = nowIso();
   if (!pinned) {
     await db
-      .prepare("UPDATE milestones SET pinned = 0, updated_at = ? WHERE id = ? AND user_id = ?")
+      .prepare("UPDATE day_counts SET pinned = 0, updated_at = ? WHERE id = ? AND user_id = ?")
       .bind(ts, id, userId)
       .run();
     return;
@@ -164,22 +158,22 @@ export async function setPinned(db: D1Database, userId: string, id: number, pinn
   await db.batch([
     unpinOthersStmt(db, userId, id, ts),
     db
-      .prepare("UPDATE milestones SET pinned = 1, archived = 0, updated_at = ? WHERE id = ? AND user_id = ?")
+      .prepare("UPDATE day_counts SET pinned = 1, archived = 0, updated_at = ? WHERE id = ? AND user_id = ?")
       .bind(ts, id, userId),
   ]);
 }
 
-export async function updateMilestone(
+export async function updateDayCount(
   db: D1Database,
   userId: string,
   id: number,
-  patch: UpdateMilestoneInput,
-): Promise<MilestoneRow> {
-  await requireMilestone(db, userId, id);
+  patch: UpdateDayCountInput,
+): Promise<DayCountRow> {
+  await requireDayCount(db, userId, id);
   const ts = nowIso();
   const sets: string[] = [];
   const params: (string | number | null)[] = [];
-  const fields = ["title", "target_date", "target_time", "timezone", "note", "category"] as const;
+  const fields = ["title", "date", "timezone", "note", "category"] as const;
   for (const f of fields) {
     if (patch[f] !== undefined) {
       sets.push(`${f} = ?`);
@@ -200,7 +194,7 @@ export async function updateMilestone(
     params.push(ts);
     statements.push(
       db
-        .prepare(`UPDATE milestones SET ${sets.join(", ")} WHERE id = ? AND user_id = ?`)
+        .prepare(`UPDATE day_counts SET ${sets.join(", ")} WHERE id = ? AND user_id = ?`)
         .bind(...params, id, userId),
     );
   }
@@ -209,16 +203,16 @@ export async function updateMilestone(
     statements.push(unpinOthersStmt(db, userId, id, ts));
     statements.push(
       db
-        .prepare("UPDATE milestones SET pinned = 1, archived = 0, updated_at = ? WHERE id = ? AND user_id = ?")
+        .prepare("UPDATE day_counts SET pinned = 1, archived = 0, updated_at = ? WHERE id = ? AND user_id = ?")
         .bind(ts, id, userId),
     );
   }
   if (statements.length) await db.batch(statements);
-  return requireMilestone(db, userId, id);
+  return requireDayCount(db, userId, id);
 }
 
-export async function deleteMilestone(db: D1Database, userId: string, id: number): Promise<MilestoneRow> {
-  const existing = await requireMilestone(db, userId, id);
-  await db.prepare("DELETE FROM milestones WHERE id = ? AND user_id = ?").bind(id, userId).run();
+export async function deleteDayCount(db: D1Database, userId: string, id: number): Promise<DayCountRow> {
+  const existing = await requireDayCount(db, userId, id);
+  await db.prepare("DELETE FROM day_counts WHERE id = ? AND user_id = ?").bind(id, userId).run();
   return existing;
 }

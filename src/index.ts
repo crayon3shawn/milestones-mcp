@@ -87,10 +87,10 @@ export async function handleDashboard(
       headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": dashboardCsp(nonce), ...DASHBOARD_HEADERS },
     });
   }
-  if (path === "/dashboard/api/milestones") {
+  if (path === "/dashboard/api/day-counts") {
     try {
       const userId = env.DASHBOARD_USER_ID || env.SINGLE_USER_ID || "owner";
-      const data = await buildDashboardData(env.DB, userId, env.DEFAULT_TIMEZONE);
+      const data = await buildDashboardData(env.DB, userId);
       return new Response(JSON.stringify(data), {
         headers: { "content-type": "application/json; charset=utf-8", ...DASHBOARD_HEADERS },
       });
@@ -143,7 +143,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     return json(
       { error: "unauthorized", message: "A valid API key is required (Authorization: Bearer <key> or x-api-key)" },
       401,
-      { "WWW-Authenticate": 'Bearer realm="milestones-mcp"' },
+      { "WWW-Authenticate": 'Bearer realm="day-count-mcp"' },
     );
   }
 

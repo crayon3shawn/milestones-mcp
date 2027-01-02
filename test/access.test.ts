@@ -103,7 +103,7 @@ describe("verifyAccessJwt", () => {
 describe("/dashboard protection", () => {
   const fullEnv = (over: Partial<Env> = {}): Env => ({ DB: createTestDb().asD1(), ...env, ...over });
 
-  for (const path of ["/dashboard", "/dashboard/api/milestones"]) {
+  for (const path of ["/dashboard", "/dashboard/api/day-counts"]) {
     test(`${path}: missing JWT -> 403`, async () => {
       const res = await handleDashboard(req(undefined, path), fullEnv(), fetchCerts);
       assert.equal(res.status, 403);
@@ -121,7 +121,7 @@ describe("/dashboard protection", () => {
 
   test("handleRequest routes /dashboard through the guard (no JWT -> 403, no CORS)", async () => {
     for (const method of ["GET", "OPTIONS", "POST"]) {
-      const res = await handleRequest(new Request("https://w.example.workers.dev/dashboard/api/milestones", { method }), fullEnv());
+      const res = await handleRequest(new Request("https://w.example.workers.dev/dashboard/api/day-counts", { method }), fullEnv());
       assert.equal(res.status, 403);
       assert.equal(res.headers.get("access-control-allow-origin"), null);
     }
@@ -135,16 +135,16 @@ describe("/dashboard protection", () => {
     const nonce = /'nonce-([^']+)'/.exec(csp)![1]!;
     const html = await page.text();
     assert.match(html, new RegExp(`<script nonce="${nonce.replace(/[+/=]/g, "\\$&")}">`));
-    assert.match(html, /Timeline/);
-    assert.doesNotMatch(html, /method: "POST"|create_milestone|delete/);
+    assert.match(html, /Day Count/);
+    assert.doesNotMatch(html, /method: "POST"|create_day_count|delete/);
 
-    const api = await handleDashboard(req(await sign(good()), "/dashboard/api/milestones"), e, fetchCerts);
+    const api = await handleDashboard(req(await sign(good()), "/dashboard/api/day-counts"), e, fetchCerts);
     assert.equal(api.status, 200);
     const data = (await api.json()) as any;
-    assert.deepEqual(data.counts, { total: 0, upcoming: 0, past: 0, archived: 0 });
+    assert.deepEqual(data, { day_counts: [] });
 
     const post = await handleDashboard(
-      new Request("https://w.example.workers.dev/dashboard/api/milestones", { method: "POST", headers: { "Cf-Access-Jwt-Assertion": await sign(good()) } }),
+      new Request("https://w.example.workers.dev/dashboard/api/day-counts", { method: "POST", headers: { "Cf-Access-Jwt-Assertion": await sign(good()) } }),
       e,
       fetchCerts,
     );

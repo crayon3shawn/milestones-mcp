@@ -16,7 +16,7 @@ import {
   type McpToolLike,
 } from "../src/grok.ts";
 
-const KEY = "msk_grok_test";
+const KEY = "dck_grok_test";
 
 async function mcpEnv() {
   const t = createTestDb();
@@ -63,12 +63,12 @@ describe("toGrokTools", () => {
     const { tools } = await mcpEnv();
     const grokTools = toGrokTools(tools);
     assert.equal(grokTools.length, 4);
-    const create = grokTools.find((t) => t.name === "create_milestone")!;
+    const create = grokTools.find((t) => t.name === "create_day_count")!;
     assert.equal(create.type, "function");
     assert.equal((create.parameters as any).type, "object");
-    assert.ok((create.parameters as any).properties.target_date);
-    assert.deepEqual((create.parameters as any).required.sort(), ["target_date", "title"]);
-    assert.match(create.description!, /D-Day/);
+    assert.ok((create.parameters as any).properties.date);
+    assert.deepEqual((create.parameters as any).required.sort(), ["date", "title"]);
+    assert.match(create.description!, /Day N/);
   });
 });
 
@@ -82,14 +82,14 @@ describe("runGrokAgent", () => {
           {
             type: "function_call",
             call_id: "call_a",
-            name: "create_milestone",
-            arguments: JSON.stringify({ title: "Driving test", target_date: "2099-08-08", pinned: true }),
+            name: "create_day_count",
+            arguments: JSON.stringify({ title: "Driving test", date: "2099-08-08", pinned: true }),
           },
         ],
       },
       {
         id: "resp_2",
-        output: [{ type: "function_call", call_id: "call_b", name: "list_milestones", arguments: '{"pinned_only":true}' }],
+        output: [{ type: "function_call", call_id: "call_b", name: "list_day_counts", arguments: '{"pinned_only":true}' }],
       },
       { id: "resp_3", output: [{ type: "message", content: [{ type: "output_text", text: "Your driving test is pinned." }] }] },
     ]);
@@ -106,7 +106,7 @@ describe("runGrokAgent", () => {
     });
 
     assert.equal(result.text, "Your driving test is pinned.");
-    assert.deepEqual(seen, ["create_milestone", "list_milestones"]);
+    assert.deepEqual(seen, ["create_day_count", "list_day_counts"]);
     assert.match(result.toolCalls[0]!.output, /^Created: 📌 #1 Driving test/);
     assert.match(result.toolCalls[1]!.output, /^Pinned item:/);
 
@@ -127,8 +127,8 @@ describe("runGrokAgent", () => {
       {
         id: "r1",
         output: [
-          { type: "function_call", call_id: "c1", name: "delete_milestone", arguments: '{"id": 42}' },
-          { type: "function_call", call_id: "c2", name: "list_milestones", arguments: "{not json" },
+          { type: "function_call", call_id: "c1", name: "delete_day_count", arguments: '{"id": 42}' },
+          { type: "function_call", call_id: "c2", name: "list_day_counts", arguments: "{not json" },
         ],
       },
       { id: "r2", output_text: "Nothing to delete." },
@@ -136,12 +136,12 @@ describe("runGrokAgent", () => {
     const result = await runGrokAgent({ apiKey: "k", prompt: "delete 42", tools, callTool, fetchImpl });
     assert.equal(result.text, "Nothing to delete.");
     const outputs = requests[1].body.input.map((i: any) => i.output);
-    assert.match(outputs[0], /Milestone #42 not found/);
+    assert.match(outputs[0], /Day Count #42 not found/);
     assert.match(outputs[1], /^Error:/);
   });
 
   test("超過 maxTurns 會丟出錯誤", async () => {
-    const loop = { id: "r", output: [{ type: "function_call", call_id: "c", name: "list_milestones", arguments: "{}" }] };
+    const loop = { id: "r", output: [{ type: "function_call", call_id: "c", name: "list_day_counts", arguments: "{}" }] };
     const { fetchImpl } = fakeXai([loop, loop, loop]);
     await assert.rejects(
       runGrokAgent({ apiKey: "k", prompt: "x", tools: [], callTool: async () => "ok", fetchImpl, maxTurns: 2 }),
@@ -160,14 +160,14 @@ describe("runGrokAgent", () => {
 
 describe("remote MCP request", () => {
   test("使用 xAI remote MCP tool 格式", () => {
-    const body = buildRemoteMcpRequest({ prompt: "hi", serverUrl: "https://m.example/mcp", apiKey: "msk_x" }) as any;
+    const body = buildRemoteMcpRequest({ prompt: "hi", serverUrl: "https://m.example/mcp", apiKey: "dck_x" }) as any;
     assert.equal(body.model, "grok-4.7");
     assert.deepEqual(body.tools[0], {
       type: "mcp",
       server_url: "https://m.example/mcp",
-      server_label: "milestones",
-      server_description: "D-Day countdowns (D-N) and milestones (D+N)",
-      authorization: "msk_x",
+      server_label: "day_count",
+      server_description: "Day Counts: days left until a date, or which day it is since one",
+      authorization: "dck_x",
     });
   });
 

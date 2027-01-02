@@ -1,14 +1,16 @@
-# Milestones MCP App
+# Day Count MCP App
 
-[![CI](https://github.com/crayon3shawn/milestones-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/crayon3shawn/milestones-mcp/actions/workflows/ci.yml) [![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](LICENSE) [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020.svg?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/) [![Tests: 96 passing](https://img.shields.io/badge/Tests-96%20passing-brightgreen.svg)](#checks) [![Works with Grok](https://img.shields.io/badge/Works%20with-Grok-000000.svg)](#use-it-with-grok)
+[![CI](https://github.com/crayon3shawn/day-count-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/crayon3shawn/day-count-mcp/actions/workflows/ci.yml) [![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](LICENSE) [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020.svg?logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/) [![Tests: 92 passing](https://img.shields.io/badge/Tests-92%20passing-brightgreen.svg)](#checks) [![Works with Grok](https://img.shields.io/badge/Works%20with-Grok-000000.svg)](#use-it-with-grok)
 
-A remote **MCP server + interactive MCP App** for tracking **D-Day** dates, running on **Cloudflare Workers + D1** — with a ready-to-run **Grok agent**.
+A remote **MCP server + interactive MCP App** that counts days, running on **Cloudflare Workers + D1**, with a ready-to-run **Grok agent**.
 
-Every item is a single date node: future dates are **countdowns** (`D-78`), today is **`D-Day`**, and once the date passes the item automatically becomes a **milestone** (`D+12`). Ask *"how many days until my half marathon?"* and the assistant answers from live data. In an MCP Apps-capable client it also renders a card with a giant `D-N` label, a ticking remaining-time clock and a list of all your D-Days.
+Each item is one date. Before it you see how many days are left, on the day it says **Today**, and afterwards it shows which day it is, with the date itself as **Day 1**. Ask *"how many days have I been in Australia?"* and the assistant answers from live data. In an MCP Apps-capable client it also renders a card: the pinned item as a flip clock and the others as calendar pages.
 
-> **繁體中文摘要：** 架在 Cloudflare Workers + D1 上的 MCP server 與 MCP App，以單一日期節點管理 D-Day：未來日期倒數（D-N）、當天為 D-Day、過去日期自動成為里程碑（D+N），並附 Grok（xAI）agent 範例。卡片預設英文，並支援繁體中文（依客戶端語系自動切換）。
+It is a record of days, not a reminder or task tool. The terms are defined in [`CONTEXT.md`](CONTEXT.md).
 
-![Milestones MCP card (synthetic sample data)](docs/demo.png)
+> **繁體中文摘要：** 架在 Cloudflare Workers + D1 上的 MCP server 與 MCP App，用來記錄天數：日期之前顯示「還有幾天」，當天顯示「今日」，之後顯示「第幾天」（當天算第 1 天），並附 Grok（xAI）agent 範例。畫面支援英文和繁體中文，依語系自動切換。
+
+![Day Count dashboard (synthetic sample data)](docs/dashboard.png)
 
 ## Why
 
@@ -21,15 +23,14 @@ Countdowns are a tiny problem, but a good test bed for what a modern MCP server 
 
 ## Features
 
-- **D-Day model**: one uniform item type: `D-N` before the date, `D-Day` on the day, `D+N` after (no modes to choose).
-- **Calendar-accurate**: the day count is the calendar-date difference in the item's own time zone, not `floor(ms / 86400000)`.
-- **Slim chat card**: glance-only: the pinned item, the next 3 upcoming items, two counts, and an **Open full view** link to `/dashboard`. Editing goes through the tools; the card has no write actions.
-- **Web dashboard** (`GET /dashboard`, read-only): every item (upcoming, past, archived), status / category / search filters, grouping (status, category, month), list or timeline view, full notes, and a per-month chart. Protected by Cloudflare Access (see below).
-- **Live card**: countdowns tick (`5d 14:38:11 left`); milestones show elapsed calendar time (`1 year 6 months · 3 days ago`).
-- **Pinned item**: one per user, shown as the hero of the card; `pinned_only: true` returns just that item.
-- **Categories & archive**: archived items are hidden by default.
+- **One model**: `35 days left` before the date, `Today` on the day, `Day 2` the day after. An item moves between them by itself.
+- **Calendar-accurate**: the count is the calendar-date difference in the item's own time zone, not `floor(ms / 86400000)`, so it changes exactly at local midnight.
+- **Chat card**: the pinned item, up to 3 others, and a link to `/dashboard`. Read-only; editing goes through the tools.
+- **Web dashboard** (`GET /dashboard`, read-only): every item, details and notes on click, a light/dark switch, and archived items on request. Protected by Cloudflare Access (see below).
+- **Pinned item**: one per user, shown as the flip clock; `pinned_only: true` returns just that item.
+- **Categories & archive**: optional labels; archived items are hidden by default.
 - **Time-zone aware**: an IANA zone per item (default `UTC`, set `DEFAULT_TIMEZONE`).
-- **i18n card**: English by default, plus 繁體中文, picked from the host's `hostContext.locale` (falls back to the browser language).
+- **English and 繁體中文**: the card follows the host's `hostContext.locale`, the dashboard the browser language.
 
 ## Use it with Grok
 
@@ -41,14 +42,14 @@ The example connects to the MCP server, passes its tools to Grok as function too
 
 ```bash
 npm run dev    # in another terminal
-XAI_API_KEY=xai-... MILESTONES_API_KEY=msk_... \
-  npm run grok -- "Add my half marathon on 2027-04-18 at 06:30, pin it, and tell me how long is left"
+XAI_API_KEY=xai-... DAY_COUNT_API_KEY=dck_... \
+  npm run grok -- "Add my half marathon on 2027-04-18, pin it, and tell me how long is left"
 ```
 
 ```
-→ create_milestone {"title":"Half marathon","target_date":"2027-04-18","target_time":"06:30","pinned":true}
-→ list_milestones {"pinned_only":true}
-Your half marathon is pinned — 112 days and about 18 hours to go.
+→ create_day_count {"title":"Half marathon","date":"2027-04-18","pinned":true}
+→ list_day_counts {"pinned_only":true}
+Your half marathon is pinned — 106 days to go.
 ```
 
 *(Illustrative output. Grok's wording will vary.)*
@@ -56,8 +57,8 @@ Your half marathon is pinned — 112 days and about 18 hours to go.
 ### 2. Remote MCP (Grok calls your deployed Worker directly)
 
 ```bash
-XAI_API_KEY=xai-... MILESTONES_API_KEY=msk_... \
-MILESTONES_MCP_URL=https://milestones-mcp.<subdomain>.workers.dev/mcp \
+XAI_API_KEY=xai-... DAY_COUNT_API_KEY=dck_... \
+DAY_COUNT_MCP_URL=https://day-count-mcp.<subdomain>.workers.dev/mcp \
   npm run grok -- --remote "What is my pinned countdown?"
 ```
 
@@ -70,9 +71,9 @@ POST https://api.grok.com/v1/responses
   "input": [{ "role": "user", "content": "What is my pinned countdown?" }],
   "tools": [{
     "type": "mcp",
-    "server_url": "https://milestones-mcp.<subdomain>.workers.dev/mcp",
-    "server_label": "milestones",
-    "authorization": "msk_..."
+    "server_url": "https://day-count-mcp.<subdomain>.workers.dev/mcp",
+    "server_label": "day_count",
+    "authorization": "dck_..."
   }]
 }
 ```
@@ -84,7 +85,7 @@ POST https://api.grok.com/v1/responses
 ```
 MCP client / Grok ──HTTPS (Streamable HTTP, JSON responses)──▶ Cloudflare Worker ──▶ D1 (SQLite)
                      Authorization: Bearer <key>                 │
-                                                                 └─ ui://milestones/app.html (MCP App)
+                                                                 └─ ui://day-count/app.html (MCP App)
 ```
 
 - **Stateless MCP**: `WebStandardStreamableHTTPServerTransport` (`sessionIdGenerator: undefined`, `enableJsonResponse: true`) and a fresh `McpServer` per request.
@@ -100,10 +101,10 @@ src/
   auth.ts     API key verification (SHA-256, throttled last_used_at, secret fallback)
   server.ts   MCP tools, zod validation, sanitized errors, ui:// resource
   db.ts       D1 data access (user isolation, transactional pinning)
-  time.ts     D-Day / calendar-date math (IANA time zones)
-  ui.ts       Slim chat card (English default, zh-TW; live status mirrors time.ts)
-  ui-theme.ts Shared frosted-glass theme tokens (copy between the MCP app repos)
-  dashboard.ts Read-only web dashboard page + /dashboard/api/milestones data
+  time.ts     Calendar-date math (IANA time zones)
+  ui.ts       Chat card
+  ui-shared.ts Styles, wording and browser-side day math shared by the card and dashboard
+  dashboard.ts Read-only web dashboard page + /dashboard/api/day-counts data
   access.ts   Cloudflare Access JWT verification (fail closed)
   grok.ts     Grok helpers: tool conversion, function-calling loop, remote MCP request
 examples/     grok-agent.ts
@@ -116,21 +117,21 @@ test/         node:test, using node:sqlite as a D1 stand-in with the real migrat
 
 | Tool | Description | Key params |
 | --- | --- | --- |
-| `list_milestones` | List items as an interactive card + `structuredContent` (`phase`, `day_delta`, `dday_label`, remaining/elapsed time) | `include_archived?`, `category?`, `pinned_only?` (default `false`) |
-| `create_milestone` | Create a D-Day item | `title`, `target_date` (`YYYY-MM-DD`), `target_time?` (`HH:MM`), `timezone?`, `note?`, `category?`, `pinned?` |
-| `update_milestone` | Update fields, pin/unpin, archive/unarchive (`null` clears optional fields) | `id`, any field, `pinned?`, `archived?` |
-| `delete_milestone` | Permanently delete an item | `id` |
+| `list_day_counts` | List items as an interactive card + `structuredContent` | `include_archived?`, `category?`, `pinned_only?` (default `false`) |
+| `create_day_count` | Create an item | `title`, `date` (`YYYY-MM-DD`), `timezone?`, `note?`, `category?`, `pinned?` |
+| `update_day_count` | Update fields, pin/unpin, archive/unarchive (`null` clears `note` or `category`) | `id`, any field, `pinned?`, `archived?` |
+| `delete_day_count` | Permanently delete an item | `id` |
 
 Each item's `status` contains:
 
 | Field | Meaning |
 | --- | --- |
-| `day_delta` | Signed calendar-date difference `target_date − today` in the item's time zone: **positive = future**, `0` = today, **negative = past** |
-| `dday_label` | `D-78`, `D-Day` or `D+12` |
-| `phase` | `countdown` (future), `today`, or `milestone` (past) |
-| `remaining` / `elapsed` | Live time left until the target instant (countdowns) / calendar years-months-days since the date (milestones) |
+| `phase` | `countdown` (before the date), `today`, or `day_n` (after it) |
+| `count` | Days left, `0` today, or N of "Day N" |
+| `label` | `35 days left`, `Today` or `Day 551` |
+| `today` / `date_text` | Today's date in the item's time zone / the item's date, formatted |
 
-**`pinned_only` compact mode:** returns only the pinned, non-archived item (`count` 0 or 1) plus `pinned_only: true` and `total_count`; `include_archived`/`category` are ignored. The card shows just the hero counter with a "Show all" button.
+**`pinned_only` compact mode:** returns only the pinned, non-archived item (`count` 0 or 1) plus `pinned_only: true` and `total_count`; `include_archived`/`category` are ignored.
 
 Pinning is enforced by a D1 batch transaction plus a partial unique index on `(user_id) WHERE pinned = 1`.
 
@@ -153,18 +154,18 @@ curl http://localhost:8787/mcp \
   -H "Authorization: Bearer <key>" \
   -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_milestones","arguments":{}}}'
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_day_counts","arguments":{}}}'
 ```
 
 ### Deploy to Cloudflare
 
 1. `npx wrangler login`
-2. `npx wrangler d1 create milestones-mcp`, then replace the placeholder `database_id` in `wrangler.toml`.
-3. `npm run db:migrate:remote` *(fresh install; existing databases: see "Upgrading" below)*
-4. `npm run key:new -- owner my-laptop --remote --apply` (the raw `msk_...` key is shown **once**).
+2. `npx wrangler d1 create day-count-mcp`, then replace the placeholder `database_id` in `wrangler.toml`.
+3. `npm run db:migrate:remote`
+4. `npm run key:new -- owner my-laptop --remote --apply` (the raw `dck_...` key is shown **once**).
 5. *(Optional)* set `DEFAULT_TIMEZONE` in `wrangler.toml`, or run `npx wrangler secret put API_KEY` for single-user mode.
 6. `npm run deploy`
-7. Add the remote MCP server `https://milestones-mcp.<subdomain>.workers.dev/mcp` to your client with the header `Authorization: Bearer <key>`, or use it from Grok as shown above.
+7. Add the remote MCP server `https://day-count-mcp.<subdomain>.workers.dev/mcp` to your client with the header `Authorization: Bearer <key>`, or use it from Grok as shown above.
 
 ### Web dashboard and Cloudflare Access
 
@@ -174,7 +175,7 @@ verifies the `Cf-Access-Jwt-Assertion` JWT itself (RS256 against `https://<ACCES
 missing or invalid, the dashboard returns `403`. `/mcp` keeps its API-key auth and is unaffected.
 
 1. Zero Trust dashboard -> **Access -> Applications -> Add an application -> Self-hosted**.
-2. Application domain: `milestones-mcp.<subdomain>.workers.dev`, path `dashboard` (this covers `/dashboard/api/*` too).
+2. Application domain: `day-count-mcp.<subdomain>.workers.dev`, path `dashboard` (this covers `/dashboard/api/*` too).
    Do not cover `/mcp`: MCP clients cannot complete an Access login.
    *(Alternatively, enable Access on the Worker under Workers & Pages -> the Worker -> Settings -> Domains & Routes -> workers.dev; that protects every path, including `/mcp`.)*
 3. Add a policy, e.g. **Allow** -> Include -> Emails -> your address.
@@ -189,42 +190,35 @@ missing or invalid, the dashboard returns `403`. `/mcp` keeps its API-key auth a
    # DASHBOARD_USER_ID = "owner"
    ```
 
-7. Deploy and open `https://milestones-mcp.<subdomain>.workers.dev/dashboard`.
+7. Deploy and open `https://day-count-mcp.<subdomain>.workers.dev/dashboard`.
 
 Locally (`npm run dev`) there is no Access in front, so `/dashboard` answers `403`. That is intentional.
 
-### Shared visual style (`src/ui-theme.ts`)
+### Moving from milestones-mcp
 
-The card and the dashboard share one CSS block, `UI_THEME_CSS` in `src/ui-theme.ts`: frosted-glass surfaces
-(`.glass`, `backdrop-filter: blur`) over a soft gradient, light and dark via `prefers-color-scheme`, system fonts,
-a 4px spacing scale, and AA-contrast text tokens. A solid surface is used when `backdrop-filter` is unsupported or
-when `prefers-reduced-transparency` / `prefers-contrast: more` is set. The file has no imports, so it can be copied
-as-is into sub-tracker-mcp and fitness-training-mcp.
+This project was called milestones-mcp. Version 0.2.0 uses a new Worker, a new database and new tool names
+(`list_milestones` is now `list_day_counts`, `target_date` is now `date`), so deploy it next to the old one:
 
-### Upgrading from the steps version (migration `0002_drop_steps.sql`)
-
-The steps/checklist feature has been removed and `0002_drop_steps.sql` drops the `milestone_steps` table. Order matters:
-
-1. **Deploy the Worker first** (`npm run deploy`) so no running code reads `milestone_steps` anymore.
-2. **Then** apply the migration: `npm run db:migrate:remote`.
-
-The `milestones` table is not rebuilt; its legacy `mode` column is kept but ignored. (Fresh installs can simply run step 3 above before deploying.)
+1. Export the old rows: `npx wrangler d1 execute milestones-mcp --remote --json --command "SELECT * FROM milestones"`.
+2. Follow "Deploy to Cloudflare" above, then insert the rows into `day_counts` (`target_date` goes into `date`; `target_time` and `mode` are dropped).
+3. Create a new Access application for the new hostname and point your MCP clients at the new URL with a new key.
+4. Remove the old Worker and database once the new ones work.
 
 To revoke a key, run the `UPDATE api_keys SET revoked_at …` command that `key:new` prints.
 
 ### Checks
 
 ```bash
-npm run check        # typecheck + Biome lint + 96 tests (what CI runs)
+npm run check        # typecheck + Biome lint + 92 tests (what CI runs)
 npm run deploy:dry   # bundle only, no upload
 ```
 
-## Date & time rules
+## Date rules
 
-- Dates are stored as `YYYY-MM-DD` with an optional `HH:MM` (defaults to 00:00), in the item's time zone.
-- `day_delta` compares **calendar dates** in the item's time zone, so the label flips exactly at local midnight and DST days count as one day.
-- "X years Y months" uses **calendar months** and clamps month-ends (Jan 31 + 1 month = Feb 28/29).
-- The card's live calculation (`src/ui.ts`) mirrors `src/time.ts`; a parity test (`test/ui.test.ts`) keeps them in sync.
+- Dates are stored as `YYYY-MM-DD` and read in the item's time zone. There is no time of day.
+- The day before the date is "1 day left", the date is "Today", and the day after is "Day 2".
+- DST days count as one day.
+- The pages recompute the count in the browser (`src/ui-shared.ts`), mirroring `src/time.ts`; `test/ui.test.ts` keeps them in sync.
 
 ## License
 
